@@ -1,5 +1,6 @@
 import { usePlayerStore } from "@/src/store/usePlayerStore";
 import React, { useEffect, useRef } from "react";
+import Toast from "react-native-toast-message";
 import {
     useNowPlaying,
     useOnPlaybackProgressChange,
@@ -28,13 +29,37 @@ const GlobalAudioPlayer = React.memo(function GlobalAudioPlayer() {
   // ── Ref: fire single-song suggestion fetch exactly once per track ────────────
   const hasFetchedSingleTrackSuggestions = useRef(false);
 
-  // Sync playing/paused/loading state to store
+  // Sync playing/paused/loading state to store with buffering timeout protection
   useEffect(() => {
     const isPlaying = playbackState.state === "playing";
     const isBuffering = playbackState.state === "buffering";
     setPlaying(isPlaying);
     setLoading(isBuffering);
-  }, [playbackState.state, setPlaying, setLoading]);
+
+    if (playbackState.reason === "error") {
+      setPlaying(false);
+      setLoading(false);
+      Toast.show({
+        type: "error",
+        text1: "Playback error",
+        text2: "Unable to stream audio. Please play downloaded tracks.",
+      });
+      return;
+    }
+
+    if (isBuffering) {
+      const timeout = setTimeout(() => {
+        // If still buffering after 12 seconds, network is dead or connection stalled
+        setLoading(false);
+        Toast.show({
+          type: "info",
+          text1: "Buffering taking long...",
+          text2: "Check your internet connection or play downloaded songs.",
+        });
+      }, 12000);
+      return () => clearTimeout(timeout);
+    }
+  }, [playbackState.state, playbackState.reason, setPlaying, setLoading]);
 
   // ── Progress sync + single-song suggestion trigger ───────────────────────────
   // All store reads are imperative (getState) — this effect does NOT subscribe
@@ -59,12 +84,12 @@ const GlobalAudioPlayer = React.memo(function GlobalAudioPlayer() {
       updateProgress(progressData.position, progressData.totalDuration);
     }
 
-    // Single-song autoplay suggestion — fires once, then the ref blocks it
+    // Single-song / short-queue autoplay suggestion — fires promptly
     if (
       !hasFetchedSingleTrackSuggestions.current &&
-      state.queue.length === 1 &&
+      state.queue.length <= 2 &&
       state.currentTrack &&
-      progressData.position > 10
+      progressData.position > 2
     ) {
       hasFetchedSingleTrackSuggestions.current = true;
       fetchAndAppendSuggestions(state.currentTrack.id);
@@ -99,9 +124,15 @@ const GlobalAudioPlayer = React.memo(function GlobalAudioPlayer() {
     // latest committed state, not the React-render-cycle snapshot.
     const { currentTrack, queue } = usePlayerStore.getState();
 
-    if (nativeTrack.id === currentTrack?.id) return;
+    const rawNativeId = nativeTrack.id.includes(":")
+      ? nativeTrack.id.split(":").pop()!
+      : nativeTrack.id;
 
-    const newIndex = queue.findIndex((t) => t.id === nativeTrack.id);
+    if (rawNativeId === currentTrack?.id || nativeTrack.id === currentTrack?.id) return;
+
+    const newIndex = queue.findIndex(
+      (t) => t.id === rawNativeId || t.id === nativeTrack.id,
+    );
     if (newIndex === -1) return;
 
     usePlayerStore.setState({
@@ -112,9 +143,9 @@ const GlobalAudioPlayer = React.memo(function GlobalAudioPlayer() {
     });
   }, [nowPlaying.currentTrack?.id]);
 
-  // ── Infinite autoplay: fetch more tracks when reaching the second to last song ──
+  // ── Infinite autoplay: fetch more tracks when reaching near the end of the queue ──
   useEffect(() => {
-    if (queueLength > 2 && currentIndex !== -1 && currentIndex >= queueLength - 2) {
+    if (queueLength > 0 && currentIndex !== -1 && currentIndex >= queueLength - 3) {
       const { currentTrack } = usePlayerStore.getState();
       if (currentTrack?.id) {
         fetchAndAppendSuggestions(currentTrack.id);

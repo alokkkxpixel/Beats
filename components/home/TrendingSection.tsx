@@ -37,6 +37,7 @@ const getImageUri = (img: any): string => {
     return url;
   }
   if (typeof img === "string" && img) {
+    if (img.includes("pli.saavncdn.com")) return img;
     if (img.includes("50x50")) return img.replace("50x50", "500x500");
     if (img.includes("150x150")) return img.replace("150x150", "500x500");
     const base = img.split("?")[0].replace(/\.(jpg|jpeg|png)$/i, "");
@@ -56,7 +57,7 @@ export default function TrendingSection({
   const isShortScreen = height < 700;
   const cardSize = isShortScreen ? 110 : 135;
   const setCurrentTrack = usePlayerStore((state) => state.setCurrentTrack);
-  if (!data || data.length === 0) return <></>;
+  if (!data || data.length === 0) return <View style={{ height: 0 }} />;
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const [failedImages, setFailedImages] = React.useState<Set<string>>(
     new Set(),
@@ -220,14 +221,16 @@ export default function TrendingSection({
       const isCurrent = currentTrack?.id === item.id;
       const handlePress = () => {
         if (itemType === "song") {
-          const partialTrack = {
+          const trackToPlay = {
+            ...item,
             id: id,
             name: displayTitle,
             image: displayImage,
             primaryArtists: artists || displaySubtitle,
             url: url,
+            downloadUrl: item.downloadUrl,
           };
-          setCurrentTrack(partialTrack as any);
+          setCurrentTrack(trackToPlay as any);
         } else {
           if (route === "artist/[id]") {
             navigation.navigate("artist/[id]", navParams);

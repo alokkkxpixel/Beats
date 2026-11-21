@@ -1,4 +1,5 @@
-import { Image, StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { Image } from "expo-image";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -151,15 +152,27 @@ export default function SwipeArtwork({
       <View
         style={[styles.container, { width: artworkSize, height: artworkSize }]}
       >
-        {/* <Animated.View style={[styles.artwork, previousStyle]}>
+        <Animated.View
+          style={[
+            styles.artwork,
+            { width: artworkSize, height: artworkSize },
+            previousStyle,
+          ]}
+        >
           {previousImage && (
             <Image
-              source={typeof previousImage === 'number' ? previousImage : { uri: previousImage }}
+              source={
+                typeof previousImage === "number"
+                  ? previousImage
+                  : { uri: previousImage }
+              }
               style={styles.image}
-              resizeMode="cover"
+              contentFit="cover"
+              priority="high"
+              cachePolicy="disk"
             />
           )}
-        </Animated.View> */}
+        </Animated.View>
 
         <Animated.View
           style={[
@@ -175,7 +188,9 @@ export default function SwipeArtwork({
                 : { uri: currentImage }
             }
             style={styles.image}
-            resizeMode="cover"
+            contentFit="cover"
+            priority="high"
+            cachePolicy="disk"
           />
         </Animated.View>
 
@@ -192,7 +207,9 @@ export default function SwipeArtwork({
                 typeof nextImage === "number" ? nextImage : { uri: nextImage }
               }
               style={styles.image}
-              resizeMode="cover"
+              contentFit="cover"
+              priority="high"
+              cachePolicy="disk"
             />
           )}
         </Animated.View>

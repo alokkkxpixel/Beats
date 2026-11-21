@@ -20,7 +20,11 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import { SplashScreen, Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as React from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, LogBox, View } from "react-native";
+
+LogBox.ignoreLogs([
+  "Can't perform a React state update on a component that hasn't mounted yet",
+]);
 import "react-native-gesture-handler";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "react-native-reanimated";
@@ -56,8 +60,9 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
       storage.getBoolean("is-user-signed-in") ?? false;
 
     // Treat user as signed in if they are offline (to bypass auth check and load the offline UI),
-    // or if they are signed in via Clerk.
-    const effectivelySignedIn = isSignedIn || isOffline;
+    // or if they are signed in via Clerk, or if they have previously signed in.
+    const effectivelySignedIn =
+      isSignedIn || isOffline || isUserSignedInCached;
 
     if (!effectivelySignedIn && !inAuthGroup) {
       router.replace("/onboarding");
@@ -71,7 +76,9 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   }, [isSignedIn, isLoaded, segments, isOffline]);
 
   React.useEffect(() => {
-    if (isLoaded || isOffline) {
+    const isUserSignedInCached =
+      storage.getBoolean("is-user-signed-in") ?? false;
+    if (isLoaded || isOffline || isUserSignedInCached) {
       setHasRenderedChildren(true);
     }
   }, [isLoaded, isOffline]);
@@ -97,7 +104,10 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (isOffline) {
+  const isUserSignedInCached =
+    storage.getBoolean("is-user-signed-in") ?? false;
+
+  if (isOffline || isUserSignedInCached) {
     return <>{children}</>;
   }
 
