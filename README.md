@@ -23,14 +23,14 @@
 
   <br/>
 
-  <!-- Main 2 Hero Mockups: Responsive side-by-side or stacked on narrow viewports -->
+  <!-- Main  Banner Mockups: Responsive side-by-side or stacked on narrow viewports -->
   <p align="center">
     <a href="https://github.com/alokkkxpixel/Beats/releases/latest">
-      <img src="assets/mockups/home.png" alt="Beats Home Feed" width="45%" style="max-width: 380px; min-width: 140px; margin: 4px; border-radius: 14px;" />
+      <img src="assets/mockups/Beats-Promo-Banner-Minimal.png" alt="Beats Banner" width="99%" style="max-width: 380px; min-width: 140px; margin: 4px; border-radius: 14px;" />
     </a>
-    <a href="https://github.com/alokkkxpixel/Beats/releases/latest">
+    <!-- <a href="https://github.com/alokkkxpixel/Beats/releases/latest">
       <img src="assets/mockups/fullplayer.png" alt="Beats Full Player" width="45%" style="max-width: 380px; min-width: 140px; margin: 4px; border-radius: 14px;" />
-    </a>
+    </a> -->
   </p>
 
 </div>
