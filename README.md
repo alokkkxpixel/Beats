@@ -16,7 +16,7 @@
   <h3>
     <a href="#-download--installation">Download APK</a> •
     <a href="#-features">Features</a> •
-    <a href="#-screenshots">Screenshots</a> •
+    <a href="#-screenshots">Screenshots</a>
   </h3>
 
   <br/>
