@@ -17,8 +17,6 @@
     <a href="#-download--installation">Download APK</a> •
     <a href="#-features">Features</a> •
     <a href="#-screenshots">Screenshots</a> •
-    <a href="#-architecture--tech-stack">Tech Stack</a> •
-    <a href="#-getting-started">Getting Started</a>
   </h3>
 
   <br/>
