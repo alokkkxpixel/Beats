@@ -18,11 +18,33 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const { width } = Dimensions.get("window");
 
-// Handles both array image format [50x50, 150x150, 500x500] and plain strings
+// Handles array images (`[{url}]`), plain strings and YouTube thumbnails.
 const getImageUri = (img: any): string => {
-  if (Array.isArray(img)) return img[2] || img[1] || img[0] || "";
-  if (typeof img === "string" && img) return img;
+  if (Array.isArray(img)) {
+    const target = img[2] || img[1] || img[0] || "";
+    return typeof target === "string" ? target : target?.url || "";
+  }
+  if (typeof img === "string" && img) {
+    if (/=w\d+-h\d+/.test(img)) return img.replace(/=w\d+-h\d+/, "=w500-h500");
+    if (/=s\d+/.test(img)) return img.replace(/=s\d+/, "=s500");
+    return img;
+  }
   return "";
+};
+
+const imageOf = (item: any): string => getImageUri(item?.thumbnail || item?.image);
+
+const artistsOf = (item: any): string => {
+  if (Array.isArray(item?.artists)) {
+    const names = item.artists.map((a: any) => a?.name).filter(Boolean).join(", ");
+    if (names) return names;
+  }
+  return (
+    item?.more_info?.artistMap?.artists?.[0]?.name ||
+    item?.more_info?.artistMap?.primary?.[0]?.name ||
+    item?.artists?.primary?.[0]?.name ||
+    ""
+  );
 };
 
 interface CategoriesDetailsPageProps {
@@ -38,6 +60,16 @@ const CategoriesDetailsPage = ({
   const router = useRouter();
   const { data, isLoading } = useHomePreviews();
   const setCurrentTrack = usePlayerStore((state) => state.setCurrentTrack);
+
+  const playItem = (item: any) => {
+    setCurrentTrack({
+      id: item.id,
+      name: item.title || item.name,
+      image: item.thumbnail || item.image,
+      primaryArtists: item.subtitle || artistsOf(item),
+      url: item.url,
+    } as any);
+  };
 
   if (isLoading) {
     return (
@@ -83,8 +115,13 @@ const CategoriesDetailsPage = ({
                     key={item.id}
                     style={styles.gridCard}
                     onPress={() => {
-                      if (item.type === "song") {
-                        setCurrentTrack(item as any);
+                      if (item.type === "filter") {
+                        router.push({
+                          pathname: "/search-results",
+                          params: { q: item.title },
+                        });
+                      } else if (item.type === "song") {
+                        playItem(item);
                       } else {
                         router.push({
                           pathname:
@@ -102,17 +139,16 @@ const CategoriesDetailsPage = ({
                     }}
                   >
                     <Image
-                      source={{ uri: getImageUri(item.image) }}
+                      source={{ uri: imageOf(item) }}
                       style={styles.gridImage}
                     />
                     <Text style={styles.gridTitle} numberOfLines={1}>
-                      {item.title}
+                      {item.title || item.name}
                     </Text>
                     <Text style={styles.gridSubtitle} numberOfLines={1}>
-                      {item.type +
-                        " • " +
-                        (item.more_info?.artistMap?.artists?.[0]?.name ||
-                          item?.subtitle)}
+                      {[item.type, artistsOf(item) || item.subtitle]
+                        .filter(Boolean)
+                        .join(" • ")}
                     </Text>
                   </Pressable>
                 ))}
@@ -148,7 +184,7 @@ const CategoriesDetailsPage = ({
               style={styles.simpleCard}
               onPress={() => {
                 if (item.type === "song") {
-                  setCurrentTrack(item as any);
+                  playItem(item);
                 } else {
                   router.push({
                     pathname:
@@ -166,7 +202,7 @@ const CategoriesDetailsPage = ({
               }}
             >
               <Image
-                source={{ uri: getImageUri(item.image) }}
+                source={{ uri: imageOf(item) }}
                 style={styles.simpleImage}
               />
               <Text
@@ -174,10 +210,10 @@ const CategoriesDetailsPage = ({
                 className="font-sans-semibold"
                 numberOfLines={2}
               >
-                {item.title}
+                {item.title || item.name}
               </Text>
               <Text style={styles.simpleSubtitle} numberOfLines={1}>
-                {item.subtitle}
+                {item.subtitle || artistsOf(item)}
               </Text>
             </Pressable>
           )}
@@ -187,54 +223,87 @@ const CategoriesDetailsPage = ({
   };
 
   const getPageContent = () => {
+    // Everything below is derived from the native YouTube home sections.
+    const nativeSections = data?.sections ?? [];
+    const allItems = nativeSections.flatMap((section) => section.items);
+    const songSections = nativeSections.filter(
+      (section) =>
+        section.items.length > 0 &&
+        section.items.every((item) => item.type === "song"),
+    );
+    const cardSections = nativeSections.filter(
+      (section) => section.items.some((item) => item.type !== "song"),
+    );
+    const matching = (pattern: RegExp) =>
+      nativeSections.filter((section) => pattern.test(section.title ?? ""));
+    const filters = (data?.filters ?? []).map((filter) => ({
+      id: filter,
+      title: filter,
+      type: "filter",
+      subtitle: "",
+      thumbnail: "",
+      artists: [],
+    }));
+
     switch (categoryType) {
-      case "1": // New Releases
+      case "1": {
+        // New Releases: song shelves first, then every card shelf.
+        const singles = songSections[0]?.items ?? [];
         return (
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 200 }}
           >
-            {renderSimpleSongsList(data?.quick_picks || [], "New Singles")}
-            {renderHorizontalGrid(data?.newreleases || [], "New Albums")}
-          </ScrollView>
-        );
-      case "2": // Charts
-        return (
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: 160 }}
-          >
             {renderSimpleSongsList(
-              data?.charts?.slice(0, 8) || [],
-              "Top Charts",
+              singles.length ? singles : allItems.filter((i) => i.type === "song"),
+              "New Singles",
             )}
-            {renderHorizontalGrid(data?.charts?.slice(8) || [], "More Charts")}
+            {cardSections.map((section) =>
+              renderHorizontalGrid(section.items, section.title || "New Albums"),
+            )}
           </ScrollView>
         );
-      case "3": // Moods and Genres
-        const moodsData = data?.["promo:vx:data:76"] || [];
+      }
+      case "2": {
+        // Charts: the native trending/chart shelves.
+        const charts = matching(/chart|trending/i);
+        const shelves = charts.length ? charts : cardSections.slice(0, 3);
         return (
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 160 }}
           >
-            {renderHorizontalGrid(moodsData as any[], "Moods & Genres")}
+            {shelves.map((section) =>
+              renderHorizontalGrid(section.items, section.title || "Top Charts"),
+            )}
           </ScrollView>
         );
-      case "4": // Podcasts
-        const podcastData = data?.["promo:vx:data:107"]?.data || [];
+      }
+      case "3": {
+        // Moods and Genres: the native filter chips.
         return (
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 160 }}
           >
-            {renderSimpleSongsList(
-              podcastData.slice(0, 8),
-              "Featured Podcasts",
-            )}
-            {renderHorizontalGrid(podcastData.slice(8), "More Podcasts")}
+            {renderHorizontalGrid(filters as any[], "Moods & Genres")}
           </ScrollView>
         );
+      }
+      case "4": {
+        // Podcasts: native shelves that mention podcasts/episodes.
+        const podcasts = matching(/podcast|episode/i);
+        return (
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 160 }}
+          >
+            {podcasts.map((section) =>
+              renderHorizontalGrid(section.items, section.title || "Podcasts"),
+            )}
+          </ScrollView>
+        );
+      }
       default:
         return null;
     }

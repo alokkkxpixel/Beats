@@ -4,9 +4,10 @@ import { PlayerWrapper } from "@/components/PlayerWrapper";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useSetupPlayer } from "@/hooks/useSetupPlayer";
 import { configureDownloadManager } from "@/src/lib/downloadManager";
-import { persister, queryClient } from "@/src/lib/query-client";
+import { queryClient } from "@/src/lib/query-client";
 import { storage } from "@/src/lib/storage";
 import { requestAppPermissions } from "@/src/lib/permissions";
+import { useYouTubeAuthStore } from "@/src/store/useYouTubeAuthStore";
 import { ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
 import { useFonts } from "@expo-google-fonts/inter";
@@ -16,7 +17,7 @@ import {
   DefaultTheme,
   ThemeProvider,
 } from "@react-navigation/native";
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { SplashScreen, Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as React from "react";
@@ -123,7 +124,7 @@ export default function RootLayout() {
   const colorScheme = useColorScheme();
   const isPlayerReady = useSetupPlayer();
 
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     "sans-regular": require("../assets/fonts/Inter-Regular.ttf"),
     "sans-bold": require("../assets/fonts/Inter-Bold.ttf"),
     "sans-medium": require("../assets/fonts/Inter-Medium.ttf"),
@@ -133,25 +134,49 @@ export default function RootLayout() {
     "sans-light": require("../assets/fonts/Inter-Light.ttf"),
   });
 
-  console.log("Fonts loaded status:", fontsLoaded);
+  const [fontLoadTimedOut, setFontLoadTimedOut] = React.useState(false);
 
   React.useEffect(() => {
-    if (fontsLoaded) {
-      console.log("Hiding Splash Screen...");
+    const timer = setTimeout(() => {
+      setFontLoadTimedOut(true);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const isAppReady = fontsLoaded || Boolean(fontError) || fontLoadTimedOut;
+
+  React.useEffect(() => {
+    if (fontError) {
+      console.warn("Font loading error:", fontError);
+    }
+  }, [fontError]);
+
+  React.useEffect(() => {
+    if (isAppReady) {
       SplashScreen.hideAsync().catch((err) =>
         console.log("Splash Screen Error:", err),
       );
     }
-  }, [fontsLoaded]);
+  }, [isAppReady]);
 
   React.useEffect(() => {
-    if (fontsLoaded) {
+    if (isAppReady) {
       configureDownloadManager();
     }
-  }, [fontsLoaded]);
+  }, [isAppReady]);
+
+  // Restore the YouTube session (if any) and start the loopback audio proxy.
+  const hydrateYoutube = useYouTubeAuthStore((state) => state.hydrate);
+  React.useEffect(() => {
+    // Drop the old offline query snapshot and source flag from previous builds
+    // so no screen can ever read a cached JioSaavn/YouTube response again.
+    storage.remove("BEATS_OFFLINE_CACHE");
+    storage.remove("music-source");
+    void hydrateYoutube();
+  }, [hydrateYoutube]);
 
   // Ensure fonts are loaded before rendering to prevent broken layout/text
-  if (!fontsLoaded) return null;
+  if (!isAppReady) return null;
 
   const customDarkTheme = {
     ...DarkTheme,
@@ -167,10 +192,7 @@ export default function RootLayout() {
   return (
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <AuthSync />
-      <PersistQueryClientProvider
-        client={queryClient}
-        persistOptions={{ persister }}
-      >
+      <QueryClientProvider client={queryClient}>
         <GestureHandlerRootView style={{ flex: 1, backgroundColor: "#050505" }}>
           <ThemeProvider
             value={colorScheme === "dark" ? customDarkTheme : DefaultTheme}
@@ -192,6 +214,7 @@ export default function RootLayout() {
                   <Stack.Screen name="about" />
                   <Stack.Screen name="music-lang-change" />
                   <Stack.Screen name="setting" />
+                  <Stack.Screen name="connect-youtube" />
                   <Stack.Screen
                     name="onboarding"
                     options={{ headerShown: false }}
@@ -204,7 +227,7 @@ export default function RootLayout() {
             <Toast />
           </ThemeProvider>
         </GestureHandlerRootView>
-      </PersistQueryClientProvider>
+      </QueryClientProvider>
     </ClerkProvider>
   );
 }

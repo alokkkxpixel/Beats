@@ -1,11 +1,13 @@
-import { getPreferredTrackUrl } from "@/src/lib/audioQuality";
+import { getAudioQualityKbps, getPreferredTrackUrl } from "@/src/lib/audioQuality";
 import { requestNotificationPermission } from "@/src/lib/downloadManager";
 import {
   deleteDownloadedTrackMetadata,
   getAudioQualityPreference,
   saveDownloadedTrackMetadata,
 } from "@/src/lib/storage";
-import { jioSaavnService } from "@/src/services/jioSaavnService";
+import { musicService } from "@/src/services/musicService";
+import { ensureYtProxy, isYtVideoId } from "@/src/services/ytmusic/ytMusicService";
+import { ytAudioUrl } from "@/src/services/ytmusic/transform";
 import { SongDetail } from "@/types/jiosaavn";
 import { ToastAndroid } from "react-native";
 import { DownloadManager } from "react-native-nitro-player";
@@ -107,7 +109,11 @@ const mapToTrackItem = (song: SongDetail) => {
         ? song.album
         : song.album?.name || "Unknown Album",
     duration: song.duration || 0,
-    url: getPreferredTrackUrl(song, audioQuality),
+    // Rebuild YouTube loopback URLs from the video id so downloads never reuse
+    // a token/port from a previous app launch.
+    url: isYtVideoId(song.id)
+      ? ytAudioUrl(song.id, getAudioQualityKbps(audioQuality))
+      : getPreferredTrackUrl(song, audioQuality),
     artwork: Array.isArray(song.image)
       ? typeof song.image[song.image.length - 1] === "string"
         ? song.image[song.image.length - 1]
@@ -232,6 +238,7 @@ export const useDownloadStore = create<DownloadState>((set, get) => ({
 
   downloadTrack: async (track: SongDetail, playlistId?: string) => {
     try {
+      await ensureYtProxy().catch(() => undefined);
       // console.log("Starting download for track:", track.id, track.name);
 
       // Request notification permission before downloading
@@ -241,7 +248,7 @@ export const useDownloadStore = create<DownloadState>((set, get) => ({
       const isPartial = !track.downloadUrl || track.downloadUrl.length === 0;
       if (isPartial) {
         // console.log("Track details are partial, fetching full details for download...");
-        const response = await jioSaavnService.getSongByIdandLink(
+        const response = await musicService.getSongByIdandLink(
           track.id,
           track.url || (track as any).perma_url || "",
         );
@@ -317,6 +324,7 @@ export const useDownloadStore = create<DownloadState>((set, get) => ({
 
   downloadPlaylist: async (playlistId: string, tracks: SongDetail[]) => {
     try {
+      await ensureYtProxy().catch(() => undefined);
       // console.log("Starting download for playlist:", playlistId);
 
       await requestNotificationPermission();
@@ -342,7 +350,7 @@ export const useDownloadStore = create<DownloadState>((set, get) => ({
             !track.downloadUrl || track.downloadUrl.length === 0;
           if (isPartial) {
             try {
-              const response = await jioSaavnService.getSongByIdandLink(
+              const response = await musicService.getSongByIdandLink(
                 track.id,
                 track.url || (track as any).perma_url || "",
               );

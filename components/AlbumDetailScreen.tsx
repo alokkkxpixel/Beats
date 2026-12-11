@@ -7,7 +7,7 @@ import PlayIcon from "@/assets/app-icons/play.svg";
 import SaveToLibraryIcon from "@/assets/app-icons/savetolibrary.svg";
 import SearchIcon from "@/assets/app-icons/search.svg";
 import { addToRecentActivity } from "@/src/lib/storage";
-import { jioSaavnService } from "@/src/services/jioSaavnService";
+import { musicService } from "@/src/services/musicService";
 import { useDownloadStore } from "@/src/store/useDownloadStore";
 import { usePlayerStore } from "@/src/store/usePlayerStore";
 import { usePlaylistStore } from "@/src/store/usePlaylistStore";
@@ -78,7 +78,7 @@ const TrackItem = React.memo(function TrackItem({
   const isOfflineTrack = isOffline && isDownloaded;
 
   const handleOption = async (songItem: any) => {
-    const response = await jioSaavnService.getSongByIdandLink(
+    const response = await musicService.getSongByIdandLink(
       songItem.id,
       songItem.url,
     );

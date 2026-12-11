@@ -8,7 +8,7 @@ const withKotlinGradlePluginVersion = (config) => {
       if (content.match(targetPattern)) {
         content = content.replace(
           targetPattern,
-          `classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:\${project.findProperty('android.kotlinVersion') ?: '2.0.21'}")`
+          `classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:\${project.findProperty('android.kotlinVersion') ?: '2.4.10'}")`
         );
       }
       config.modResults.contents = content;

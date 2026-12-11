@@ -49,6 +49,28 @@ const parseBitrate = (quality?: string): number => {
 export const getAudioQualityLabel = (quality: AudioQualityPreference) =>
   AUDIO_QUALITY_OPTIONS.find((option) => option.id === quality)?.label || "High";
 
+/**
+ * Bitrate to ask the YouTube loopback proxy for. The proxy supports 64–256 kbps
+ * and clamps anything outside that range.
+ */
+export const getAudioQualityKbps = (
+  quality: AudioQualityPreference,
+): number => {
+  switch (quality) {
+    case "very_low":
+    case "low":
+      return 64;
+    case "medium":
+      return 96;
+    case "high":
+      return 160;
+    case "very_high":
+      return 256;
+    default:
+      return 160;
+  }
+};
+
 export const getPreferredDownloadEntry = (
   downloadUrls: ImageQuality[] | undefined,
   preference: AudioQualityPreference,

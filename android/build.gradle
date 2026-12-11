@@ -1,0 +1,37 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+buildscript {
+  repositories {
+    google()
+    mavenCentral()
+  }
+  dependencies {
+    classpath('com.android.tools.build:gradle:8.13.2')
+    classpath('com.facebook.react:react-native-gradle-plugin')
+    classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${project.findProperty('android.kotlinVersion') ?: '2.4.10'}")
+  }
+}
+
+allprojects {
+  // Keep OkHttp and its companion artifacts on the version Ktor/InnerTubeX
+  // target. Mixing 4.x urlconnection with a 5.x core breaks cookies at runtime.
+  configurations.all {
+    resolutionStrategy {
+      force 'com.squareup.okhttp3:okhttp:5.3.2'
+      force 'com.squareup.okhttp3:okhttp-urlconnection:5.3.2'
+      force 'com.squareup.okhttp3:okhttp-brotli:5.3.2'
+      force 'com.squareup.okio:okio:3.17.0'
+    }
+  }
+
+  repositories {
+    google()
+    mavenCentral()
+    maven { url 'https://www.jitpack.io' }
+  }
+}
+
+ext.kspVersion = "2.3.15"
+
+apply plugin: "expo-root-project"
+apply plugin: "com.facebook.react.rootproject"

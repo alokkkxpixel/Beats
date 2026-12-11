@@ -1,4 +1,4 @@
-import { getPreferredTrackUrl } from "@/src/lib/audioQuality";
+import { getAudioQualityKbps, getPreferredTrackUrl } from "@/src/lib/audioQuality";
 import {
   addToRecentActivity,
   AudioQualityPreference,
@@ -11,7 +11,9 @@ import {
   savePlayerState as saveStoredPlayerState,
   setAudioQualityPreference,
 } from "@/src/lib/storage";
-import { jioSaavnService } from "@/src/services/jioSaavnService";
+import { musicService } from "@/src/services/musicService";
+import { ensureYtProxy, isYtVideoId } from "@/src/services/ytmusic/ytMusicService";
+import { ytAudioUrl } from "@/src/services/ytmusic/transform";
 import { ExtractedColors } from "@/src/utils/extractAccentColor";
 import { SongDetail } from "@/types/jiosaavn";
 import { ToastAndroid } from "react-native";
@@ -45,7 +47,11 @@ const mapToTrackItem = (
   song: SongDetail & { localArtworkPath?: string | null },
   audioQuality: AudioQualityPreference = getAudioQualityPreference(),
 ): TrackItem => {
-  const networkUrl = getPreferredTrackUrl(song, audioQuality);
+  // Rebuild the loopback URL from the video id on every play. Persisted queue
+  // entries carry the previous launch's proxy port/token, which is dead.
+  const networkUrl = isYtVideoId(song.id)
+    ? ytAudioUrl(song.id, getAudioQualityKbps(audioQuality))
+    : getPreferredTrackUrl(song, audioQuality);
 
   // Clean undefined properties from song object to prevent JSI conversion errors on native side
   const cleanSong = { ...song };
@@ -214,7 +220,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   currentTrack: null,
   audioQuality: getAudioQualityPreference(),
   queue: [],
-  likedSongs: getLikedSongs(),
+  likedSongs: getLikedSongs().filter((song: any) =>
+    isYtVideoId(song?.id),
+  ),
   currentIndex: -1,
   activePlaylistId: null,
   originalQueue: null,
@@ -262,6 +270,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setDrawerOpen: (isOpen) => set({ isDrawerOpen: isOpen }),
 
   toggleLike: async (song) => {
+    await ensureYtProxy().catch(() => undefined);
     const { likedSongs } = get();
     const isLiked = likedSongs.some((s) => s.id === song.id);
     let updated: SongDetail[];
@@ -308,6 +317,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   syncLikedPlaylist: async () => {
+    await ensureYtProxy().catch(() => undefined);
     const { likedSongs, audioQuality } = get();
     try {
       const playlists = PlayerQueue.getAllPlaylists();
@@ -331,6 +341,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
   },
   setAudioQuality: async (quality) => {
+    await ensureYtProxy().catch(() => undefined);
     const {
       activePlaylistId,
       audioQuality,
@@ -381,6 +392,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   // Set individual track and start playing
   setCurrentTrack: async (track, contextQueue) => {
     try {
+      // The loopback proxy must exist before any YouTube URL is built.
+      await ensureYtProxy().catch(() => undefined);
+
       // Normalize the track first to handle both full SongDetail and partial listing/search items
       const normalizedTrack = {
         ...track,
@@ -503,9 +517,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const isPartial =
         (!fullTrack.downloadUrl || fullTrack.downloadUrl.length === 0) &&
         !isDownloaded;
+      // YouTube metadata is refetched on every play so stale persisted URLs
+      // never reach the native player.
+      const needsYtRefresh = isYtVideoId(fullTrack.id) && !isDownloaded;
 
-      if (isPartial) {
-        const response = await jioSaavnService.getSongByIdandLink(
+      if (isPartial || needsYtRefresh) {
+        const response = await musicService.getSongByIdandLink(
           fullTrack.id,
           fullTrack.url,
         );
@@ -517,7 +534,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             queue: [fullTrack],
             duration: fullTrack.duration || 0,
           });
-        } else {
+        } else if (!isYtVideoId(fullTrack.id)) {
           throw new Error("Failed to fetch song details");
         }
       }
@@ -554,6 +571,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (!tracks || tracks.length === 0) return;
 
     try {
+      await ensureYtProxy().catch(() => undefined);
       const selectedTrack = tracks[startIndex];
 
       const normalizedSelectedTrack = {
@@ -662,9 +680,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const isPartial =
         (!fullTrack.downloadUrl || fullTrack.downloadUrl.length === 0) &&
         !isDownloaded;
+      const needsYtRefresh = isYtVideoId(fullTrack.id) && !isDownloaded;
 
-      if (isPartial) {
-        const response = await jioSaavnService.getSongByIdandLink(
+      if (isPartial || needsYtRefresh) {
+        const response = await musicService.getSongByIdandLink(
           fullTrack.id,
           fullTrack.url,
         );
@@ -679,7 +698,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             queue: updatedQueue as any,
             duration: fullTrack.duration || 0,
           });
-        } else {
+        } else if (!isYtVideoId(fullTrack.id)) {
           throw new Error("Failed to fetch song details");
         }
       }
@@ -744,7 +763,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       // console.log("🔄 Fetching more suggestions for autoplay...");
       set({ isFetchingSuggestions: true });
 
-      const response = await jioSaavnService.getSuggestedSongs(trackId, 10);
+      await ensureYtProxy().catch(() => undefined);
+
+      const response = await musicService.getSuggestedSongs(trackId, 10);
       const suggestions: SongDetail[] = Array.isArray(response)
         ? response
         : response?.data || [];
@@ -900,6 +921,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   addToQueue: async (track) => {
+    await ensureYtProxy().catch(() => undefined);
     const { activePlaylistId, originalQueue, queue } = get();
     if (!track?.id) return;
 
@@ -938,6 +960,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   playNext: async (track) => {
+    await ensureYtProxy().catch(() => undefined);
     const { activePlaylistId, currentIndex, originalQueue, queue } = get();
     if (!track?.id) return;
 
@@ -1073,6 +1096,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (!savedState || !savedState.currentTrack) return;
 
     try {
+      // A queue saved by an older JioSaavn build cannot be streamed anymore.
+      if (!isYtVideoId(savedState.currentTrack?.id)) {
+        clearStoredPlayerState();
+        return;
+      }
+
+      // The proxy port/token changes on every launch, so make sure it is up
+      // before reloading the persisted queue into the native player.
+      await ensureYtProxy().catch(() => undefined);
+
       // Check if the saved state is too old (more than 24 hours)
       const hoursSinceSave =
         (Date.now() - savedState.timestamp) / (1000 * 60 * 60);
@@ -1193,9 +1226,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const isPartial =
         (!fullTrack.downloadUrl || fullTrack.downloadUrl.length === 0) &&
         !isDownloaded;
+      const needsYtRefresh = isYtVideoId(fullTrack.id) && !isDownloaded;
 
-      if (isPartial) {
-        const response = await jioSaavnService.getSongByIdandLink(
+      if (isPartial || needsYtRefresh) {
+        const response = await musicService.getSongByIdandLink(
           fullTrack.id,
           fullTrack.url,
         );

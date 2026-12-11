@@ -1,37 +1,36 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getMusicLanguages } from "../lib/storage";
-import { jioSaavnService, SaavnService } from "../services/jioSaavnService";
+import { musicService } from "../services/musicService";
 
-export const useLyrics = (trackName: string, artistCandidates: string[], isLyricsOpen: boolean = false) => {
+/**
+ * All hooks go straight to YouTube Music. Query keys no longer carry a source
+ * and the QueryClient does not persist anything, so every mount/refresh fetches
+ * fresh data and can never mix catalogues.
+ */
+
+export const useLyrics = (
+  trackName: string,
+  artistCandidates: string[],
+  isLyricsOpen: boolean = false,
+) => {
   return useQuery({
     queryKey: ["lyrics", trackName, artistCandidates],
-    queryFn: () => jioSaavnService.getLyrics(trackName, artistCandidates),
+    queryFn: () => musicService.getLyrics(trackName, artistCandidates),
     enabled: !!trackName && !!artistCandidates && isLyricsOpen,
-    staleTime: 1000 * 60 * 15,
   });
 };
 
 export const useHomePreviews = (languages: string[] = getMusicLanguages()) => {
   return useQuery({
-    // THE FIX: Adding languages to the key
     queryKey: ["home-previews", languages.join(",")],
-    queryFn: () => SaavnService.getHomePreviews(languages),
-
-    // Keep the last home feed available offline while still allowing refreshes.
-    staleTime: 1000 * 60 * 30, // 30 minutes
-    gcTime: 1000 * 60 * 60 * 24 * 7, // 7 days
+    queryFn: () => musicService.getHomePreviews(languages),
   });
 };
 
 export const useSpecialForYou = (languages: string[] = getMusicLanguages()) => {
   return useQuery({
-    // THE FIX: Adding languages to the key
     queryKey: ["special-for-you", languages.join(",")],
-    queryFn: () => SaavnService.getSpecialForYou(languages),
-
-    // Match home retention so reopening offline still has content to show.
-    staleTime: 1000 * 60 * 30, // 30 minutes
-    gcTime: 1000 * 60 * 60 * 24 * 7, // 7 days
+    queryFn: () => musicService.getSpecialForYou(languages),
   });
 };
 
@@ -41,13 +40,14 @@ export const usePlaylist = (
 ) => {
   return useQuery({
     queryKey: ["playlist", playlistId || playlistUrl],
-    queryFn: () =>
-      playlistUrl && (!playlistId || playlistId === "null")
-        ? SaavnService.getPlaylistDetails(playlistId, playlistUrl)
-        : jioSaavnService.getPlaylistById(playlistId!),
-
+    queryFn: async () => {
+      const result =
+        playlistUrl && (!playlistId || playlistId === "null")
+          ? await musicService.getPlaylistDetails(playlistId, playlistUrl)
+          : await musicService.getPlaylistById(playlistId!);
+      return result as any;
+    },
     enabled: !!playlistId || !!playlistUrl,
-    staleTime: 1000 * 60 * 15, // 15 minutes
   });
 };
 
@@ -59,7 +59,12 @@ export const usePlaylistInfinite = (
     queryKey: ["playlist-infinite", playlistId || playlistUrl],
 
     queryFn: ({ pageParam = 0 }) =>
-      SaavnService.getPlaylistDetails(playlistId, playlistUrl!, pageParam, 10),
+      musicService.getPlaylistDetails(
+        playlistId,
+        playlistUrl!,
+        pageParam,
+        10,
+      ),
 
     initialPageParam: 0,
 
@@ -72,9 +77,6 @@ export const usePlaylistInfinite = (
     },
 
     enabled: !!playlistId || !!playlistUrl,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    staleTime: 1000 * 60 * 15,
   });
 };
 
@@ -86,8 +88,7 @@ export const useAlbumInfinite = (
     queryKey: ["album-infinite", albumId || albumUrl],
 
     queryFn: ({ pageParam = 0 }) =>
-      // SaavnService.getAlbumDetails(albumId, albumUrl!, pageParam, 10),
-      SaavnService.getAlbumDetails(albumId, albumUrl!),
+      musicService.getAlbumDetails(albumId, albumUrl!, pageParam, 10),
 
     initialPageParam: 0,
 
@@ -112,9 +113,6 @@ export const useAlbumInfinite = (
     },
 
     enabled: !!albumId || !!albumUrl,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    staleTime: 1000 * 60 * 15,
   });
 };
 
@@ -124,48 +122,46 @@ export const useAlbum = (
 ) => {
   return useQuery({
     queryKey: ["album", albumId || albumUrl],
-    queryFn: () =>
-      albumUrl && (!albumId || albumId === "null")
-        ? SaavnService.getAlbumDetails(albumId, albumUrl!)
-        : jioSaavnService.getAlbumById(albumId!),
+    queryFn: async () => {
+      const result =
+        albumUrl && (!albumId || albumId === "null")
+          ? await musicService.getAlbumDetails(albumId, albumUrl!)
+          : await musicService.getAlbumById(albumId!);
+      return result as any;
+    },
     enabled: !!albumId || !!albumUrl,
-    staleTime: 1000 * 60 * 15, // 15 minutes
   });
 };
 
 export const useGlobalSearch = (query: string) => {
   return useQuery({
     queryKey: ["global-search", query],
-    queryFn: () => jioSaavnService.getGlobalSearch(query),
+    queryFn: () => musicService.getGlobalSearch(query),
     enabled: !!query,
-    // staleTime: 1000 * 60 * 5, // 5 minutes
   });
 };
 
 export const useSearchSongs = (query: string, page = 0, limit = 10) => {
   return useQuery({
     queryKey: ["search-songs", query, page, limit],
-    queryFn: () => jioSaavnService.searchSongs(query, page, limit),
+    queryFn: () => musicService.searchSongs(query, page, limit),
     enabled: !!query,
-    staleTime: 1000 * 60 * 5, // 5 minutes
   });
 };
 
 export const useDetailedSearch = (query: string, n = 20, p = 1) => {
   return useQuery({
     queryKey: ["detailed-search", query, n, p],
-    queryFn: () => jioSaavnService.getDetailedSearchResults(query, n, p),
+    queryFn: () => musicService.getDetailedSearchResults(query, n, p),
     enabled: !!query,
-    staleTime: 1000 * 60 * 5,
   });
 };
 
 export const useSearchSuggestions = (query: string) => {
   return useQuery({
     queryKey: ["search-suggestions", query],
-    queryFn: () => jioSaavnService.getSearchSuggestions(query),
+    queryFn: () => musicService.getSearchSuggestions(query),
     enabled: !!query,
-    staleTime: 1000 * 60 * 5,
   });
 };
 
@@ -178,15 +174,15 @@ export const useSearchInfinite = (
     queryFn: ({ pageParam = 0 }) => {
       switch (type) {
         case "songs":
-          return jioSaavnService.searchSongs(query, pageParam, 20);
+          return musicService.searchSongs(query, pageParam, 20);
         case "albums":
-          return jioSaavnService.searchAlbums(query, pageParam, 20);
+          return musicService.searchAlbums(query, pageParam, 20);
         case "artists":
-          return jioSaavnService.searchArtists(query, pageParam, 20);
+          return musicService.searchArtists(query, pageParam, 20);
         case "playlists":
-          return jioSaavnService.searchPlaylists(query, pageParam, 20);
+          return musicService.searchPlaylists(query, pageParam, 20);
         default:
-          return jioSaavnService.searchSongs(query, pageParam, 20);
+          return musicService.searchSongs(query, pageParam, 20);
       }
     },
     initialPageParam: 0,
@@ -196,9 +192,9 @@ export const useSearchInfinite = (
       return (lastPage?.data?.start || 0) + 20;
     },
     enabled: !!query && !!type,
-    staleTime: 1000 * 60 * 5,
   });
 };
+
 export const useArtist = (
   artistId: string | null,
   artistUrl: string | null = null,
@@ -228,7 +224,7 @@ export const useArtist = (
       sortOrder,
     ],
     queryFn: () =>
-      jioSaavnService.getArtistDetails(
+      musicService.getArtistDetails(
         artistId,
         artistUrl,
         "artist",
@@ -243,8 +239,6 @@ export const useArtist = (
       return previousArtistKey === artistKey ? previousData : undefined;
     },
     enabled: !!artistId || !!artistUrl,
-    staleTime: 1000 * 60 * 15,
-    // 15 minutes
   });
 };
 
@@ -265,9 +259,16 @@ export const useArtistInfinite = (
   const sortOrder = options?.sortOrder ?? "desc";
 
   return useInfiniteQuery({
-    queryKey: ["artist-infinite", artistKey, tab, pageSize, sortBy, sortOrder],
+    queryKey: [
+      "artist-infinite",
+      artistKey,
+      tab,
+      pageSize,
+      sortBy,
+      sortOrder,
+    ],
     queryFn: ({ pageParam = 0 }) =>
-      jioSaavnService.getArtistDetails(
+      musicService.getArtistDetails(
         artistId,
         artistUrl,
         "artist",
@@ -316,8 +317,5 @@ export const useArtistInfinite = (
       return undefined;
     },
     enabled: !!artistId || !!artistUrl,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    staleTime: 1000 * 60 * 15,
   });
 };

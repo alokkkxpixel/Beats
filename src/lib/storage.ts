@@ -7,22 +7,6 @@ export const storage = createMMKV({
   ...(Platform.OS !== "web" ? { encryptionKey: "beats-secure-key" } : {}),
 });
 
-/**
- * Persister for TanStack Query using MMKV
- */
-export const clientStorage = {
-  setItem: (key: string, value: string) => {
-    storage.set(key, value);
-  },
-  getItem: (key: string) => {
-    const value = storage.getString(key);
-    return value === undefined ? null : value;
-  },
-  removeItem: (key: string) => {
-    storage.remove(key);
-  },
-};
-
 const MUSIC_LANG_KEY = "music-languages";
 const DEFAULT_LANGS = ["english", "hindi"];
 export type AudioQualityPreference =

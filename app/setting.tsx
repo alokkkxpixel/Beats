@@ -1,6 +1,7 @@
 import ForwardArrow from "@/assets/app-icons/chevron-forward.svg";
 import BackIcon from "@/assets/app-icons/chevron-left.svg";
 import { getAudioQualityLabel } from "@/src/lib/audioQuality";
+import { useYouTubeAuthStore } from "@/src/store/useYouTubeAuthStore";
 import {
   calculateStorageUsage,
   clearAllCache,
@@ -26,6 +27,10 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { isSignedIn, signOut } = useAuth();
   const { user } = useUser();
+  const ytSupported = useYouTubeAuthStore((state) => state.supported);
+  const ytConnected = useYouTubeAuthStore((state) => state.connected);
+  const ytAccount = useYouTubeAuthStore((state) => state.account);
+  const ytDisconnect = useYouTubeAuthStore((state) => state.disconnect);
   const [audioQuality, setAudioQuality] = useState<string>(
     getAudioQualityLabel(getAudioQualityPreference()),
   );
@@ -160,6 +165,46 @@ export default function SettingsScreen() {
                 </Pressable>
               </>
             )}
+
+            {/* YouTube Music Section */}
+            <SectionHeader title="YouTube Music" />
+            <Pressable
+              onPress={() => router.push("/connect-youtube")}
+              className="flex-row items-center justify-between py-4 border-b border-zinc-800"
+            >
+              <View>
+                <Text className="text-white text-base font-sans-medium">
+                  YouTube account
+                </Text>
+                <Text className="text-zinc-400 text-sm mt-1">
+                  {ytConnected
+                    ? ytAccount?.name ||
+                      ytAccount?.email ||
+                      "Connected"
+                    : "Sign in for your library and liked songs"}
+                </Text>
+              </View>
+              <ForwardArrow width={20} height={20} fill="#fff" />
+            </Pressable>
+            {ytConnected ? (
+              <Pressable
+                onPress={() => ytDisconnect()}
+                className="flex-row items-center justify-between py-3 border-b border-zinc-800 px-3"
+              >
+                <Text className="text-zinc-300 text-base font-sans-medium">
+                  Disconnect YouTube Music
+                </Text>
+                <Text className="text-red-500 text-sm px-2 py-1 rounded-xl border-zinc-600 border">
+                  Sign out
+                </Text>
+              </Pressable>
+            ) : null}
+            {!ytSupported ? (
+              <Text className="text-zinc-500 text-xs font-sans-regular mt-2">
+                YouTube Music needs a development build (native module). It is
+                not available in Expo Go or on web.
+              </Text>
+            ) : null}
 
             {/* Playback Section */}
             <SectionHeader title="Playback" />

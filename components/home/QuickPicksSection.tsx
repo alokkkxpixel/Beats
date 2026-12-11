@@ -8,7 +8,6 @@ import {
   View,
 } from "react-native";
 
-import { SongDetail } from "@/types/jiosaavn";
 import { Ionicons } from "@expo/vector-icons";
 import QuickPickRow from "./QuickPickRow";
 
@@ -60,16 +59,34 @@ import QuickPickRow from "./QuickPickRow";
 //   );
 // }
 interface QuickPicksSectionProps {
-  data?: SongDetail[];
+  /** Accepts both native YouTube songs and legacy `SongDetail` objects. */
+  data?: any[];
   title?: string;
   subtitle?: string;
   onMorePress?: () => void;
 }
 
+const artistNamesOf = (item: any): string => {
+  if (Array.isArray(item?.artists)) {
+    const names = item.artists
+      .map((artist: any) => artist?.name)
+      .filter(Boolean)
+      .join(", ");
+    if (names) return names;
+  }
+  return (
+    item?.artist ||
+    item?.subtitle ||
+    item?.artists?.primary?.[0]?.name ||
+    item?.artists?.all?.[0]?.name ||
+    "Unknown Artist"
+  );
+};
+
 export default function QuickPicksSection({
   data,
   title = "Quick picks",
-  subtitle = "Start a queue full of your favorites",
+  subtitle = "",
   onMorePress,
 }: QuickPicksSectionProps) {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
@@ -84,31 +101,33 @@ export default function QuickPicksSection({
   const columns = React.useMemo(() => {
     if (!data || data.length === 0) return [];
 
-    // Normalize and chunk
+    // Normalize and chunk. Native YouTube items use `thumbnail` and an
+    // `artists` array; legacy items use `image`/`artistMap`.
     const normalized = data.map((item: any) => ({
       id: item.id,
       title: item.title || item.name,
-      artist:
-        item.artist ||
-        item.subtitle ||
-        item.artists?.primary?.[0]?.name ||
-        item.artists?.all?.[0]?.name ||
-        "Unknown Artist",
+      artist: artistNamesOf(item),
       artistId:
         item.artistId ||
         item.more_info?.artistMap?.primary_artists?.[0]?.id ||
         item.artists?.primary?.[0]?.id ||
+        (Array.isArray(item.artists) ? item.artists[0]?.id : "") ||
         "",
       artistUrl:
         item.artistUrl ||
         item.more_info?.artistMap?.primary_artists?.[0]?.perma_url ||
         item.artists?.primary?.[0]?.url ||
         "",
-      cover: item.image || item.cover,
+      cover: item.thumbnail || item.image || item.cover,
       playCount: item.play_count || item.playCount,
       url: item.url || item.perma_url,
-      album: item.album || item.more_info?.album,
-      albumId: item.albumId || item.more_info?.album_id,
+      album:
+        (typeof item.album === "string" ? item.album : item.album?.name) ||
+        item.more_info?.album,
+      albumId:
+        (typeof item.album === "object" ? item.album?.id : null) ||
+        item.albumId ||
+        item.more_info?.album_id,
       albumUrl: item.albumUrl || item.more_info?.album_url,
     }));
     // console.log("normalized", normalized[2]?.title);

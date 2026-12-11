@@ -1,5 +1,4 @@
 import { usePlayerStore } from "@/src/store/usePlayerStore";
-import { TopPlaylists } from "@/types/jiosaavn";
 // FlatList is the right choice for small horizontal carousels (10-20 items).
 // FlashList v2's cell recycling causes blank images and overlap for lists this small.
 import defaultCover from "@/assets/app-icons/defualt-cover.png";
@@ -18,7 +17,8 @@ import PlayingIndicator from "../PlayingIndicator";
 
 interface TrendingSectionProps {
   title?: string;
-  data: TopPlaylists[];
+  /** Native YouTube items or legacy playlist/album objects. */
+  data: any[];
   type: string;
   onMorePress?: () => void;
 }
@@ -37,6 +37,9 @@ const getImageUri = (img: any): string => {
     return url;
   }
   if (typeof img === "string" && img) {
+    // YouTube thumbnails carry their size in the URL (`=w60-h60`, `=s192`).
+    if (/=w\d+-h\d+/.test(img)) return img.replace(/=w\d+-h\d+/, "=w500-h500");
+    if (/=s\d+/.test(img)) return img.replace(/=s\d+/, "=s500");
     if (img.includes("50x50")) return img.replace("50x50", "500x500");
     if (img.includes("150x150")) return img.replace("150x150", "500x500");
     const base = img.split("?")[0].replace(/\.(jpg|jpeg|png)$/i, "");
@@ -82,8 +85,12 @@ export default function TrendingSection({
       let itemType = "";
       let year = "";
 
-      // Extract artist name from various possible locations in JioSaavn API
+      // Native YouTube items carry `artists: [{ name, id }]`; legacy items
+      // carry `artistMap` / `artists.primary`.
       const extractedArtist =
+        (Array.isArray(item.artists)
+          ? item.artists.map((artist: any) => artist?.name).filter(Boolean).join(", ")
+          : "") ||
         item.more_info?.artistMap?.primary_artists?.[0]?.name ||
         item.more_info?.artistMap?.artists?.[0]?.name ||
         item.artists?.primary?.[0]?.name ||
@@ -93,7 +100,19 @@ export default function TrendingSection({
         "";
 
       // Normalize different API structures
-      if (type === "trending") {
+      if (type === "yt") {
+        // Native YouTube Music item: `thumbnail`, `artists[]`, `type`.
+        id = item?.id;
+        url = item?.url || "";
+        displayTitle = item?.title || item?.name;
+        displayImage = item?.thumbnail || item?.image;
+        displaySubtitle =
+          item?.subtitle ||
+          [item.type, extractedArtist].filter(Boolean).join(" • ");
+        artists = extractedArtist;
+        itemType = item.type;
+        year = item.year;
+      } else if (type === "trending") {
         id = item?.id;
         url = item?.url || item?.perma_url;
         displayTitle = item?.title || item?.name;
@@ -193,8 +212,13 @@ export default function TrendingSection({
         year = item.year;
       }
 
-      // Smart routing: detect album URLs vs playlist/featured URLs or explicit types
-      const isAlbumUrl = url?.includes("/album/");
+      // Smart routing: detect album URLs vs playlist/featured URLs or explicit
+      // types. YouTube Music has no `/album/` in its browse ids, so the item's
+      // own `type` is the reliable signal there.
+      const isAlbumUrl =
+        url?.includes("/album/") ||
+        itemType === "album" ||
+        (item as any).type === "album";
       const isArtistUrl =
         url?.includes("/artist/") ||
         (type as any) === "artist" ||

@@ -3,7 +3,6 @@ import Categories from "@/components/explore/Categories";
 import Header from "@/components/Header";
 import { useHomePreviews } from "@/src/hooks/useQueries";
 import { usePlayerStore } from "@/src/store/usePlayerStore";
-import { NewRelease } from "@/types/jiosaavn";
 import { FlashList } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -31,10 +30,18 @@ import OfflineContent from "@/components/OfflineContent";
 
 const { width } = Dimensions.get("window");
 
-// Handles both array image format [50x50, 150x150, 500x500] and plain strings
+// Handles array image format [50x50, 150x150, 500x500], plain strings and
+// YouTube thumbnails whose size lives in the URL query (`=w60-h60`, `=s192`).
 const getImageUri = (img: any): string => {
-  if (Array.isArray(img)) return img[2] || img[1] || img[0] || "";
-  if (typeof img === "string" && img) return img;
+  if (Array.isArray(img)) {
+    const target = img[2] || img[1] || img[0] || "";
+    return typeof target === "string" ? target : target?.url || "";
+  }
+  if (typeof img === "string" && img) {
+    if (/=w\d+-h\d+/.test(img)) return img.replace(/=w\d+-h\d+/, "=w500-h500");
+    if (/=s\d+/.test(img)) return img.replace(/=s\d+/, "=s500");
+    return img;
+  }
   return "";
 };
 
@@ -51,7 +58,21 @@ export default function ExploreScreen() {
     netInfo.isConnected === false ||
     (netInfo.isConnected !== null && netInfo.isInternetReachable === false);
   const { data, isLoading } = useHomePreviews();
-  const moodsAndGenres = data?.["promo:vx:data:76"] || [];
+  // The native feed exposes mood chips as plain strings and every shelf as
+  // `sections`. Build the Explore rows straight from those.
+  const moodsAndGenres = (data?.filters || []).map((filter) => ({
+    id: filter,
+    title: filter,
+    image: "",
+    url: "",
+    isFilter: true,
+  }));
+  const releaseItems =
+    data?.sections
+      ?.flatMap((section) => section.items)
+      .filter((item) => item.type === "album" || item.type === "playlist") ||
+    data?.raw_new_releases ||
+    [];
 
   const translateY = useSharedValue(0);
   const scrollY = useSharedValue(0);
@@ -96,63 +117,68 @@ export default function ExploreScreen() {
 
   const setCurrentTrack = usePlayerStore((state) => state.setCurrentTrack);
 
-  const renderAlbumItem = ({ item }: { item: NewRelease }) => (
-    // console.log(item),
-    <Pressable
-      onPress={async () => {
-        if (item.type === "album") {
-          router.push({
-            pathname: "/album-detail",
-            params: { albumId: item.id, albumUrl: item.url },
-          });
-        } else if (item.type === "playlist") {
-          router.push({
-            pathname: "/playlist-detail",
-            params: { playlistId: item.id, playlistUrl: item.url },
-          });
-        } else if (item.type === "song") {
-          setCurrentTrack({
-            id: item.id,
-            name: item.title,
-            image: item.image,
-            primaryArtists: item.subtitle || "",
-            url: item.url,
-          } as any);
-        }
-      }}
-      style={[
-        styles.albumCard,
-        { width: isShortScreen ? width * 0.38 : width * 0.45 },
-      ]}
-    >
-      <Image
-        source={{ uri: getImageUri(item.image) }}
-        style={[styles.albumImage, isShortScreen && { marginBottom: 4 }]}
-        contentFit="cover"
-      />
-      <Text
+  const renderAlbumItem = ({ item }: { item: any }) => {
+    const artistNames = Array.isArray(item.artists)
+      ? item.artists.map((artist: any) => artist?.name).filter(Boolean).join(", ")
+      : item.more_info?.artistMap?.artists?.[0]?.name ||
+        item.more_info?.artistMap?.primary?.[0]?.name ||
+        "";
+    return (
+      <Pressable
+        onPress={async () => {
+          if (item.type === "album") {
+            router.push({
+              pathname: "/album-detail",
+              params: { albumId: item.id, albumUrl: item.url },
+            });
+          } else if (item.type === "playlist") {
+            router.push({
+              pathname: "/playlist-detail",
+              params: { playlistId: item.id, playlistUrl: item.url },
+            });
+          } else if (item.type === "song") {
+            setCurrentTrack({
+              id: item.id,
+              name: item.title,
+              image: item.thumbnail || item.image,
+              primaryArtists: item.subtitle || artistNames || "",
+              url: item.url,
+            } as any);
+          }
+        }}
         style={[
-          styles.albumTitle,
-          isShortScreen && { fontSize: 12, lineHeight: 15 },
+          styles.albumCard,
+          { width: isShortScreen ? width * 0.38 : width * 0.45 },
         ]}
-        className="font-sans-medium"
-        numberOfLines={1}
       >
-        {item.title}
-      </Text>
-      <Text
-        style={[
-          styles.albumSubtitle,
-          isShortScreen && { fontSize: 10, lineHeight: 13 },
-        ]}
-        className="capitalize font-sans-light"
-        numberOfLines={2}
-      >
-        {item.subtitle ||
-          `${item?.type || ""} • ${item.more_info?.artistMap?.artists?.[0]?.name || item.more_info?.artistMap?.primary?.[0]?.name || ""}`}
-      </Text>
-    </Pressable>
-  );
+        <Image
+          source={{ uri: getImageUri(item.thumbnail || item.image) }}
+          style={[styles.albumImage, isShortScreen && { marginBottom: 4 }]}
+          contentFit="cover"
+        />
+        <Text
+          style={[
+            styles.albumTitle,
+            isShortScreen && { fontSize: 12, lineHeight: 15 },
+          ]}
+          className="font-sans-medium"
+          numberOfLines={1}
+        >
+          {item.title || item.name}
+        </Text>
+        <Text
+          style={[
+            styles.albumSubtitle,
+            isShortScreen && { fontSize: 10, lineHeight: 13 },
+          ]}
+          className="capitalize font-sans-light"
+          numberOfLines={2}
+        >
+          {item.subtitle || [item.type, artistNames].filter(Boolean).join(" • ")}
+        </Text>
+      </Pressable>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -216,7 +242,7 @@ export default function ExploreScreen() {
 
           <View style={{ height: isShortScreen ? 200 : 240, marginBottom: 4 }}>
             <FlatList
-              data={data?.raw_new_releases || []}
+              data={releaseItems}
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ paddingHorizontal: 16 }}
@@ -316,24 +342,49 @@ export function TopGenre({
                     },
                   ]}
                   onPress={() => {
+                    if (mood.isFilter) {
+                      router.push({
+                        pathname: "/search-results",
+                        params: { q: mood.title },
+                      });
+                      return;
+                    }
                     router.push({
                       pathname: "/playlist-detail",
                       params: { playlistId: mood.id, playlistUrl: mood.url },
                     });
                   }}
                 >
-                  <Image
-                    source={{ uri: getImageUri(mood.image) }}
-                    style={[
-                      styles.moodRowImage,
-                      {
+                  {getImageUri(mood.image) ? (
+                    <Image
+                      source={{ uri: getImageUri(mood.image) }}
+                      style={[
+                        styles.moodRowImage,
+                        {
+                          width: isShortScreen ? 44 : 56,
+                          height: isShortScreen ? 44 : 56,
+                          borderRadius: isShortScreen ? 4 : 6,
+                          marginRight: isShortScreen ? 8 : 12,
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <View
+                      style={{
                         width: isShortScreen ? 44 : 56,
                         height: isShortScreen ? 44 : 56,
                         borderRadius: isShortScreen ? 4 : 6,
                         marginRight: isShortScreen ? 8 : 12,
-                      },
-                    ]}
-                  />
+                        backgroundColor: "#27272A",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Text style={{ color: "#A1A1AA", fontSize: 18 }}>
+                        {(mood.title || "?").charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
                   <Text
                     style={[
                       styles.moodRowTitle,

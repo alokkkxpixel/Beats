@@ -1,24 +1,25 @@
-import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
 import { QueryClient } from "@tanstack/react-query";
-import { clientStorage } from "./storage";
 
 /**
- * Configure the QueryClient with default options
+ * Beats is online-first: catalogue data is never persisted to disk. Every app
+ * launch and every pull-to-refresh goes back to YouTube Music, so stream proxy
+ * tokens, home shelves and search results can never go stale.
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      gcTime: 1000 * 60 * 60 * 24 * 7, // 7 days cache
-      staleTime: 1000 * 60 * 5, // 5 minutes stale time
+      // Keep an in-memory cache only; it disappears when the app process dies.
+      gcTime: 1000 * 60 * 5,
+      staleTime: 0,
+      refetchOnMount: "always",
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
       retry: 2,
+    },
+    mutations: {
+      retry: 0,
     },
   },
 });
 
-/**
- * Persister for TanStack Query using MMKV
- */
-export const persister = createSyncStoragePersister({
-  storage: clientStorage,
-  key: "BEATS_OFFLINE_CACHE",
-});
+export default queryClient;

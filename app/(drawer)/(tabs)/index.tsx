@@ -67,6 +67,10 @@ export default function Index() {
     isLoading: SpecialForYouLoading,
     refetch: refetchSpecialForYou,
   } = useSpecialForYou();
+
+  // console.log("data", JSON.stringify(data, null, 2));
+  // console.log("SpecialForYouData", JSON.stringify(SpecialForYouData, null, 2));
+
   const moodsAndGenres = data?.["promo:vx:data:76"] || [];
   // Time-based background logic
   const getBackgroundData = () => {

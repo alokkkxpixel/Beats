@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import React from "react";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
-import { jioSaavnService } from "@/src/services/jioSaavnService";
+import { musicService } from "@/src/services/musicService";
 import { usePlayerStore } from "@/src/store/usePlayerStore";
 import { decodeHtmlEntities, formatPlayCount } from "@/src/utils/transform";
 import { QuickPick } from "./types";
@@ -40,7 +40,7 @@ function QuickPickRow({ item }: QuickPickRowProps): React.JSX.Element {
   };
 
   const handleOption = async (item: any) => {
-    const response = await jioSaavnService.getSongByIdandLink(
+    const response = await musicService.getSongByIdandLink(
       item.id,
       item.url,
     );

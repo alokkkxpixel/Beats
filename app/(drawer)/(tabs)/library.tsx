@@ -1,10 +1,13 @@
 import Header from "@/components/Header";
 import { clearRecentActivity, getRecentActivity } from "@/src/lib/storage";
-import { jioSaavnService } from "@/src/services/jioSaavnService";
+import { musicService } from "@/src/services/musicService";
+import ytMusicService, { isYtVideoId } from "@/src/services/ytmusic/ytMusicService";
 import { usePlayerStore } from "@/src/store/usePlayerStore";
 import { usePlaylistStore } from "@/src/store/usePlaylistStore";
+import { useYouTubeAuthStore } from "@/src/store/useYouTubeAuthStore";
 import { useFocusEffect } from "@react-navigation/native";
 import { FlashList } from "@shopify/flash-list";
+import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { MoreVertical, Pencil, Trash2 } from "lucide-react-native";
@@ -76,7 +79,7 @@ const LibraryItem = memo(
     );
     const handleOption = async (item: any) => {
       if (disabled) return;
-      const response = await jioSaavnService.getSongByIdandLink(
+      const response = await musicService.getSongByIdandLink(
         item.id,
         item.url,
       );
@@ -174,9 +177,22 @@ export default function LibraryScreen() {
 
   const [downloadCount, setDownloadCount] = useState(0);
 
+  // YouTube Music library — only when the account is connected and the native
+  // module exists. The shelves are merged into the same list as local items.
+  const ytConnected = useYouTubeAuthStore((s) => s.connected);
+  const ytSupported = useYouTubeAuthStore((s) => s.supported);
+  const ytEnabled = ytConnected && ytSupported;
+  const { data: ytLibrary } = useQuery({
+    queryKey: ["yt-library"],
+    queryFn: () => ytMusicService.getLibrary(),
+    enabled: ytEnabled,
+  });
+
   useFocusEffect(
     useCallback(() => {
-      const activity = getRecentActivity();
+      const activity = getRecentActivity().filter((item: any) =>
+        isYtVideoId(item?.id),
+      );
       setRecentActivity(activity);
       loadPlaylists();
       loadSavedAlbums();
@@ -240,8 +256,39 @@ export default function LibraryScreen() {
       updatedAt: Infinity - 1,
     };
 
-    return [items[0], downloadsItem, ...sortedRest];
-  }, [liked, playlists, savedAlbums, downloadCount]);
+    // YouTube Music library: Liked Music first, then the account's own
+    // playlists/albums/artists. Subscribed-artist shelves are flattened so the
+    // existing row renderer and navigation keep working unchanged.
+    const ytItems: any[] = [];
+    if (ytEnabled) {
+      ytItems.push({
+        id: "FEmusic_liked_videos",
+        title: "Liked Music",
+        subtitle: "YouTube Music",
+        type: "playlist",
+        image: require("@/assets/images/liked-songs.png"),
+        updatedAt: Infinity,
+      });
+
+      const seen = new Set<string>();
+      (ytLibrary ?? []).forEach((section) => {
+        section.items.forEach((item) => {
+          if (item.kind === "song" || !item.id || seen.has(item.id)) return;
+          seen.add(item.id);
+          ytItems.push({
+            id: item.id,
+            title: item.title,
+            subtitle: item.subtitle || "YouTube Music",
+            type: item.kind === "album" ? "album" : item.kind === "artist" ? "artist" : "playlist",
+            image: item.thumbnail ? [{ quality: "500x500", url: item.thumbnail }] : undefined,
+            updatedAt: 0,
+          });
+        });
+      });
+    }
+
+    return [items[0], downloadsItem, ...ytItems, ...sortedRest];
+  }, [liked, playlists, savedAlbums, downloadCount, ytEnabled, ytLibrary]);
 
   const handleClear = () => {
     clearRecentActivity();
@@ -376,6 +423,16 @@ export default function LibraryScreen() {
                       router.push({
                         pathname: "/album-detail",
                         params: { albumId: item.id },
+                      });
+                    } else if (item.type === "playlist") {
+                      router.push({
+                        pathname: "/playlist-detail",
+                        params: { playlistId: item.id },
+                      });
+                    } else if (item.type === "artist") {
+                      router.push({
+                        pathname: "/artist/[id]",
+                        params: { id: item.id },
                       });
                     }
                   };

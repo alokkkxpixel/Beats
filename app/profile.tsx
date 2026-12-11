@@ -1,6 +1,7 @@
 import ForwardArrow from "@/assets/app-icons/chevron-forward.svg";
 import BackIcon from "@/assets/app-icons/chevron-left.svg";
 import { useAuthStore } from "@/src/store/useAuthStore";
+import { useYouTubeAuthStore } from "@/src/store/useYouTubeAuthStore";
 import { useClerk } from "@clerk/expo";
 import { useNavigation } from "@react-navigation/native";
 import { Image } from "expo-image";
@@ -13,6 +14,8 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, isSignedIn } = useAuthStore();
   const { signOut } = useClerk();
+  const ytConnected = useYouTubeAuthStore((state) => state.connected);
+  const ytAccount = useYouTubeAuthStore((state) => state.account);
 
   const handleSignOut = async () => {
     try {
@@ -71,6 +74,31 @@ export default function ProfileScreen() {
               </Text>
             </View>
           )}
+        </View>
+
+        {/* YouTube Music */}
+        <View className="mt-2">
+          <Text className="text-zinc-500 text-xs font-sans-medium uppercase mb-2">
+            YouTube Music
+          </Text>
+          <Pressable
+            onPress={() => router.push("/connect-youtube")}
+            className="flex-row items-center justify-between py-4 border-b border-zinc-800"
+          >
+            <View className="flex-1">
+              <Text className="text-white text-base font-sans-medium">
+                {ytConnected
+                  ? ytAccount?.name || ytAccount?.email || "Connected"
+                  : "Connect YouTube Music"}
+              </Text>
+              <Text className="text-zinc-400 text-sm mt-1">
+                {ytConnected
+                  ? "Library, liked songs and playlists are synced"
+                  : "Sign in to sync your own library and recommendations"}
+              </Text>
+            </View>
+            <ForwardArrow width={20} height={20} fill="#fff" />
+          </Pressable>
         </View>
 
         {/* Actions */}

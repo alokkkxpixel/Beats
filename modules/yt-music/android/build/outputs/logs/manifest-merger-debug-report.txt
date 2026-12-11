@@ -1,0 +1,20 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml:1:1-3:12
+INJECTED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml:1:1-3:12
+	package
+		INJECTED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml:1:11-69
+uses-permission#android.permission.INTERNET
+ADDED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml:2:3-65
+	android:name
+		ADDED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml:2:20-62
+uses-sdk
+INJECTED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml
+INJECTED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /home/kakarot/Beats/modules/yt-music/android/src/main/AndroidManifest.xml

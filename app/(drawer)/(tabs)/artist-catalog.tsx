@@ -26,7 +26,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useArtistInfinite } from "@/src/hooks/useQueries";
-import { jioSaavnService } from "@/src/services/jioSaavnService";
+import { musicService } from "@/src/services/musicService";
 import { usePlayerStore } from "@/src/store/usePlayerStore";
 import { decodeHtmlEntities, formatPlayCount } from "@/src/utils/transform";
 import { AlbumType, SongType } from "@/types/jiosaavn";
@@ -338,7 +338,7 @@ export default function ArtistCatalogScreen() {
 
   const handleSongPress = React.useCallback(
     async (song: SongType) => {
-      const response = await jioSaavnService.getSongByIdandLink(
+      const response = await musicService.getSongByIdandLink(
         song.id,
         song.url || song.perma_url || undefined,
       );
@@ -352,7 +352,7 @@ export default function ArtistCatalogScreen() {
 
   const handleSongOptions = React.useCallback(
     async (song: SongType) => {
-      const response = await jioSaavnService.getSongByIdandLink(
+      const response = await musicService.getSongByIdandLink(
         song.id,
         song.url || song.perma_url || undefined,
       );

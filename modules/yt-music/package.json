@@ -1,0 +1,7 @@
+{
+  "name": "yt-music",
+  "version": "0.1.0",
+  "description": "BitChord-style YouTube Music InnerTube client for Beats",
+  "main": "index.ts",
+  "private": true
+}
