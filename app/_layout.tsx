@@ -10,7 +10,7 @@ import { requestAppPermissions } from "@/src/lib/permissions";
 import { useYouTubeAuthStore } from "@/src/store/useYouTubeAuthStore";
 import { ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
-import { useFonts } from "@expo-google-fonts/inter";
+import { useFonts } from "expo-font";
 import { useNetInfo } from "@react-native-community/netinfo";
 import {
   DarkTheme,
@@ -139,7 +139,7 @@ export default function RootLayout() {
   React.useEffect(() => {
     const timer = setTimeout(() => {
       setFontLoadTimedOut(true);
-    }, 3000);
+    }, 8000);
     return () => clearTimeout(timer);
   }, []);
 

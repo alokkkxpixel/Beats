@@ -4,7 +4,9 @@
 
 @theme {
   --font-sans: sans-regular;
+  --font-sans-regular: sans-regular;
   --font-sans-thin: sans-thin;
+  --font-sans-light: sans-light;
   --font-sans-medium: sans-medium;
   --font-sans-semibold: sans-semibold;
   --font-sans-bold: sans-bold;

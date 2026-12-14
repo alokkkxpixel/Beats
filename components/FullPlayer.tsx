@@ -33,6 +33,30 @@ import SwipeArtwork from "./SwipeArtwork";
 const { width } = Dimensions.get("window");
 const fallbackAccentColor = "#050505";
 
+/** The normalizer writes this placeholder when a listing has no credits. */
+const isRealArtistName = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.trim().length > 0 &&
+  !/^unknown artist$/i.test(value.trim());
+
+/** Cover URL from a legacy quality array, a plain string or a native thumbnail. */
+const artworkUrl = (song: any): string => {
+  if (!song) return "";
+  const image = song.image;
+  if (typeof image === "string" && image) return image;
+  if (Array.isArray(image) && image.length > 0) {
+    const pick = (entry: any) =>
+      typeof entry === "string" ? entry : entry?.url;
+    return (
+      pick(image[image.length - 1]) ||
+      pick(image[Math.min(2, image.length - 1)]) ||
+      pick(image[0]) ||
+      ""
+    );
+  }
+  return song.thumbnail || "";
+};
+
 type ImageColorsResult =
   | {
       platform: "ios";
@@ -102,22 +126,28 @@ const FullPlayer = React.memo(
     const originalSong =
       (currentTrack as any)?.extraPayload?.song || currentTrack;
     const primaryArtists = (currentTrack as any)?.artists?.primary;
+    const primaryArtistNames = Array.isArray(primaryArtists)
+      ? primaryArtists
+          .map((artist: any) => artist?.name)
+          .filter(isRealArtistName)
+          .join(", ")
+      : "";
 
     const artistName =
-      originalSong?.primaryArtists ||
-      (primaryArtists?.length
-        ? primaryArtists.map((artist: any) => artist.name).join(", ")
+      (isRealArtistName(originalSong?.primaryArtists)
+        ? originalSong.primaryArtists
         : null) ||
-      originalSong?.subtitle ||
+      primaryArtistNames ||
+      (isRealArtistName(originalSong?.subtitle)
+        ? originalSong.subtitle
+        : null) ||
       "Unknown Artist";
     const localPath =
       (currentTrack as any)?.localArtworkPath ||
       originalSong?.localArtworkPath;
     const trackImage = localPath
       ? localPath.startsWith("file://") ? localPath : `file://${localPath}`
-      : originalSong?.image?.[3]?.url ||
-        (currentTrack as any)?.image?.[2]?.url ||
-        originalSong?.image?.[0]?.url;
+      : artworkUrl(originalSong) || artworkUrl(currentTrack as any);
 
     // Get previous and next track images for carousel
     const previousTrackImage = React.useMemo(() => {
@@ -127,9 +157,7 @@ const FullPlayer = React.memo(
         const pLocal = (prevSong as any)?.localArtworkPath || prevOriginal?.localArtworkPath;
         return pLocal
           ? (pLocal.startsWith("file://") ? pLocal : `file://${pLocal}`)
-          : prevOriginal?.image?.[3]?.url ||
-            (prevSong as any)?.image?.[2]?.url ||
-            prevOriginal?.image?.[0]?.url;
+          : artworkUrl(prevOriginal) || artworkUrl(prevSong as any);
       }
       return undefined;
     }, [currentIndex, queue]);
@@ -141,9 +169,7 @@ const FullPlayer = React.memo(
         const nLocal = (nextSong as any)?.localArtworkPath || nextOriginal?.localArtworkPath;
         return nLocal
           ? (nLocal.startsWith("file://") ? nLocal : `file://${nLocal}`)
-          : nextOriginal?.image?.[3]?.url ||
-            (nextSong as any)?.image?.[2]?.url ||
-            nextOriginal?.image?.[0]?.url;
+          : artworkUrl(nextOriginal) || artworkUrl(nextSong as any);
       }
       return undefined;
     }, [currentIndex, queue]);
@@ -201,7 +227,9 @@ const FullPlayer = React.memo(
     const aboutArtist =
       originalSong?.artists?.primary?.[0]?.name ||
       originalSong?.artist ||
-      (currentTrack as any)?.primaryArtists ||
+      (isRealArtistName((currentTrack as any)?.primaryArtists)
+        ? (currentTrack as any).primaryArtists
+        : null) ||
       "Artist";
     const bioDisplayText =
       label || copyright || "No artist biography available.";

@@ -5,9 +5,7 @@
     "updates": {
       "url": "https://u.expo.dev/3fe6ce9c-d129-4d67-9f0c-e5e45ffea59c"
     },
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "1.1.1",
     "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/icons/appIcon.png",

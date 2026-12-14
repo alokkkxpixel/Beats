@@ -5,8 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import ArrowLeft from "@/assets/app-icons/back-arrow.svg";
 import { default as Search } from "@/assets/app-icons/search.svg";
 
-import { addToRecentActivity } from "@/src/lib/storage";
-import React, { useEffect } from "react";
+import React from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -29,37 +28,66 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import QuickPicksSection from "@/components/home/QuickPicksSection";
 import TrendingSection from "@/components/home/TrendingSection";
 import RecommendedArtist from "@/components/RecommendedArtist";
-import { useArtist } from "@/src/hooks/useQueries";
-import { decodeHtmlEntities, formatPlayCount } from "@/src/utils/transform";
+import { useArtistNative } from "@/src/hooks/useQueries";
+import { decodeHtmlEntities } from "@/src/utils/transform";
 import { FlashList } from "@shopify/flash-list";
-import { useQueryClient } from "@tanstack/react-query";
-const IMAGE_HEIGHT = 450;
+
 const AnimatedFlashList: any = Animated.createAnimatedComponent(
   FlashList as any,
 );
 
-type ArtistSection = {
-  id: string;
-  type:
-    | "spacer"
-    | "top_songs"
-    | "albums"
-    | "singles"
-    | "dedicated_artist_playlist"
-    | "featured_artist_playlist"
-    | "latest_release"
-    | "recommended_artists";
-  title?: string;
-  data?: any;
-};
+/**
+ * One row on the artist page. YouTube Music artist pages are just an immersive
+ * header plus shelves; we keep the same order and let each shelf's item kinds
+ * decide whether it is a song list, a card carousel or an artist carousel.
+ */
+type ArtistRow =
+  | {
+      id: string;
+      kind: "quickPicks";
+      title: string;
+      subtitle?: string;
+      data: any[];
+    }
+  | {
+      id: string;
+      kind: "trending";
+      title: string;
+      subtitle?: string;
+      data: any[];
+    }
+  | {
+      id: string;
+      kind: "artists";
+      title: string;
+      subtitle?: string;
+      data: any[];
+    }
+  | { id: string; kind: "about"; title: string; text: string };
 
 const getImageUri = (img: any): string => {
   let imageUrl = "";
 
   if (Array.isArray(img)) {
-    imageUrl = img[2]?.url || img[1]?.url || img[0]?.url || "";
+    const target = img[2] || img[1] || img[0] || "";
+    if (typeof target === "string") imageUrl = target;
+    else imageUrl = target?.url || target?.uri || "";
   } else if (typeof img === "string") {
     imageUrl = img;
+  }
+
+  if (!imageUrl) return "";
+
+  // YouTube artwork already carries its own sizing. Only bump small variants;
+  // appending JioSaavn's `-500x500.jpg` to a YouTube URL returns a 404.
+  if (/(ytimg\.com|googleusercontent\.com|ggpht\.com|youtube\.com)/.test(imageUrl)) {
+    if (/=w\d+-h\d+/.test(imageUrl)) {
+      return imageUrl.replace(/=w\d+-h\d+/, "=w1440-h600");
+    }
+    if (/=s\d+/.test(imageUrl)) {
+      return imageUrl.replace(/=s\d+/, "=s720");
+    }
+    return imageUrl;
   }
 
   if (imageUrl.includes("150x150")) {
@@ -68,49 +96,31 @@ const getImageUri = (img: any): string => {
     imageUrl = imageUrl.replace("50x50", "500x500");
   }
 
-  if (
-    imageUrl === "https://static.saavncdn.com/_i/share-image-2.png" ||
-    !imageUrl
-  ) {
-    return "https://staticweb6.jiosaavn.com/web6/jioindw/dist/1776919632/_i/default_images/default-artist-500x500.jpg";
-  }
-
   return imageUrl;
 };
 
+const isPlayable = (item: any) =>
+  item?.type === "song" || item?.type === "video";
+
 export default function ArtistScreen() {
   const { width, height } = useWindowDimensions();
-  const imageHeight = height * 0.45;
+  // Artist artwork is a wide hero banner, not a square cover. Cap the height
+  // so the banner is not cropped into a tall portrait and the shelves stay
+  // visible sooner, like YouTube Music.
+  const imageHeight = Math.min(height * 0.45, width * 0.62);
   const { id, url } = useLocalSearchParams<{ id: string; url: string }>();
-  const queryClient = useQueryClient();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const scrollY = useSharedValue(0);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
 
-  const artistKey = id || url;
   const {
-    data: artist,
+    data,
     isLoading,
     refetch: refetchArtist,
-  } = useArtist(id, url);
+  } = useArtistNative(id, url);
 
-  useEffect(() => {
-    if (artist) {
-      const timer = setTimeout(() => {
-        addToRecentActivity({
-          id: artist.id || id,
-          title: artist.name,
-          image: artist.image,
-          type: "artist",
-          subtitle: `${formatPlayCount(
-            artist.fanCount || artist.followerCount || 0,
-          )} monthly listeners`,
-          timestamp: Date.now(),
-        });
-      }, 60000 * 2);
-    }
-  }, [artist, id]);
+  const artist = data?.artist;
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -153,109 +163,139 @@ export default function ArtistScreen() {
     };
   });
 
-  const openCatalog = (tab: "songs" | "albums") => {
-    router.push({
-      pathname: "/artist-catalog" as any,
-      params: { id, url, tab },
-    });
-  };
-
   const handleRefresh = React.useCallback(async () => {
-    if (!artistKey) return;
-
     setIsRefreshing(true);
 
     try {
-      await queryClient.invalidateQueries({ queryKey: ["artist", artistKey] });
       await refetchArtist();
     } finally {
       setIsRefreshing(false);
     }
-  }, [artistKey, queryClient, refetchArtist]);
+  }, [refetchArtist]);
 
-  const renderSectionItem = React.useCallback(
-    ({ item }: { item: ArtistSection }) => {
-      if (item.type === "spacer") {
-        return <View style={{ height: 20 }} />;
+  /**
+   * Build the page from the raw InnerTube shelves. Nothing here invents
+   * content: every row, title, subtitle and item comes from the artist browse
+   * response. Song/video shelves become the same QuickPicks/Trending rows the
+   * home feed uses; artist shelves reuse the circular artist carousel.
+   */
+  const rows = React.useMemo<ArtistRow[]>(() => {
+    const out: ArtistRow[] = [];
+    const sections = artist?.sections ?? [];
+
+    sections.forEach((section: any, index: number) => {
+      const all: any[] = Array.isArray(section?.items) ? section.items : [];
+      if (all.length === 0) return;
+
+      const playable = all.filter(isPlayable);
+      const collections = all.filter(
+        (item) => item?.type === "album" || item?.type === "playlist",
+      );
+      const artists = all.filter((item) => item?.type === "artist");
+
+      const title = section?.title || "";
+      const subtitle = section?.subtitle ?? undefined;
+      const isTopSongs = /top songs|popular/i.test(title);
+
+      if (playable.length > 0) {
+        // YouTube's "Top songs" shelf is a list; its "Videos" / "Live
+        // performances" shelves are horizontal cards. Use the title to keep
+        // the same presentation instead of flattening everything to one style.
+        out.push({
+          id: `yt-playable-${index}`,
+          kind: isTopSongs ? "quickPicks" : "trending",
+          title: title || "Top songs",
+          subtitle,
+          data: playable,
+        });
       }
 
-      if (item.type === "top_songs") {
+      if (collections.length > 0) {
+        out.push({
+          id: `yt-collections-${index}`,
+          kind: "trending",
+          title: title || "Albums",
+          subtitle,
+          data: collections,
+        });
+      }
+
+      if (artists.length > 0) {
+        out.push({
+          id: `yt-artists-${index}`,
+          kind: "artists",
+          title: title || "Fans might also like",
+          subtitle,
+          data: artists,
+        });
+      }
+    });
+
+    if (artist?.description) {
+      out.push({
+        id: "artist-about",
+        kind: "about",
+        title: "About",
+        text: artist.description,
+      });
+    }
+
+    return out;
+  }, [artist]);
+
+  const renderSectionItem = React.useCallback(
+    ({ item }: { item: ArtistRow }) => {
+      if (item.kind === "quickPicks") {
         return (
           <View style={styles.sectionWrapper}>
             <QuickPicksSection
-              data={(item.data as any)?.slice?.(0, 12) || []}
-              title="Top songs"
-              subtitle=""
-              onMorePress={() => openCatalog("songs")}
+              data={item.data}
+              title={item.title}
+              subtitle={item.subtitle}
             />
           </View>
         );
       }
 
-      if (item.type === "albums") {
+      if (item.kind === "trending") {
         return (
           <TrendingSection
             title={item.title}
-            data={(item.data as any)?.slice?.(0, 10) || []}
-            type="albums"
-            onMorePress={() => openCatalog("albums")}
+            subtitle={item.subtitle}
+            data={item.data}
+            type="yt"
           />
         );
       }
 
-      if (item.type === "singles") {
+      if (item.kind === "artists") {
         return (
-          <TrendingSection
+          <RecommendedArtist
             title={item.title}
-            data={item.data as any}
-            type="single"
+            subtitle={item.subtitle}
+            data={item.data}
           />
         );
       }
 
-      if (item.type === "dedicated_artist_playlist") {
-        return (
-          <TrendingSection
-            title={item.title}
-            data={item.data as any}
-            type="playlist"
-          />
-        );
-      }
-
-      if (item.type === "featured_artist_playlist") {
-        return (
-          <TrendingSection
-            title={item.title}
-            data={item.data as any}
-            type="playlist"
-          />
-        );
-      }
-
-      if (item.type === "latest_release") {
-        return (
-          <TrendingSection
-            title={item.title}
-            data={item.data as any}
-            type="albums"
-          />
-        );
-      }
-
-      if (item.type === "recommended_artists") {
-        return (
-          <RecommendedArtist title={item.title} data={item.data as any} />
-        );
-      }
-
-      return null;
+      return (
+        <View style={styles.aboutSection}>
+          <Text style={styles.aboutTitle}>{item.title}</Text>
+          <Text style={styles.aboutText}>{decodeHtmlEntities(item.text)}</Text>
+        </View>
+      );
     },
-    [id, url],
+    [],
   );
 
   const headerView = React.useMemo(() => {
-    const artistImage = getImageUri(artist?.image);
+    const artistImage = getImageUri(artist?.thumbnail);
+    const audience = [
+      artist?.monthlyListeners,
+      artist?.subscribers ? `${artist.subscribers} subscribers` : null,
+    ]
+      .filter(Boolean)
+      .join(" • ");
 
     return (
       <View style={[styles.headerContent, { height: imageHeight }]}>
@@ -266,11 +306,13 @@ export default function ArtistScreen() {
             imageAnimatedStyle,
           ]}
         >
-          <Image
-            source={{ uri: artistImage }}
-            style={styles.artistImage}
-            contentFit="cover"
-          />
+          {artistImage ? (
+            <Image
+              source={{ uri: artistImage }}
+              style={styles.artistImage}
+              contentFit="cover"
+            />
+          ) : null}
           <LinearGradient
             colors={["transparent", "rgba(0, 0, 0, 0.6)", "#050505"]}
             locations={[0, 0.7, 1]}
@@ -292,22 +334,11 @@ export default function ArtistScreen() {
             {decodeHtmlEntities(artist?.name || "")}
           </Text>
 
-          <View style={styles.actionsRow}>
-            <Text style={styles.audienceText}>
-              {formatPlayCount(artist?.fanCount || artist?.followerCount || 0)}{" "}
-              monthly listeners
-            </Text>
-            <Pressable
-              style={styles.playButtonCircle}
-              onPress={() => openCatalog("songs")}
-            >
-              {/* <PlayIcon width={45} height={45} /> */}
-            </Pressable>
-          </View>
+          <Text style={styles.audienceText}>{audience}</Text>
         </View>
       </View>
     );
-  }, [artist, width, imageHeight]);
+  }, [artist, width, imageHeight, imageAnimatedStyle]);
 
   if (isLoading) {
     return (
@@ -317,7 +348,7 @@ export default function ArtistScreen() {
     );
   }
 
-  if (!artist) {
+  if (!artist || data?.ok === false) {
     return (
       <View style={styles.loadingContainer}>
         <Text style={styles.errorText}>Artist details not available</Text>
@@ -330,55 +361,6 @@ export default function ArtistScreen() {
       </View>
     );
   }
-
-  const sections: ArtistSection[] = [
-    {
-      id: "header_spacer",
-      type: "spacer",
-    },
-    {
-      id: "top_songs",
-      type: "top_songs",
-      title: artist?.modules?.topSongs?.title || "Top songs",
-      data: artist?.topSongs || [],
-    },
-    {
-      id: "albums",
-      type: "albums",
-      title: artist?.modules?.topAlbums?.title || "Top albums",
-      data: artist?.topAlbums || [],
-    },
-    {
-      id: "singles",
-      type: "singles",
-      title: artist?.modules?.singles?.title,
-      data: artist?.singles || [],
-    },
-    {
-      id: "dedicated_artist_playlist",
-      type: "dedicated_artist_playlist",
-      title: artist?.modules?.dedicated_artist_playlist?.title,
-      data: artist?.dedicated_artist_playlist,
-    },
-    {
-      id: "featured_artist_playlist",
-      type: "featured_artist_playlist",
-      title: artist?.modules?.featured_artist_playlist?.title,
-      data: artist?.featured_artist_playlist,
-    },
-    {
-      id: "latest_release",
-      type: "latest_release",
-      title: artist?.modules?.latest_release?.title,
-      data: artist?.latest_release,
-    },
-    {
-      id: "recommended_artists",
-      type: "recommended_artists",
-      title: "You might also like",
-      data: artist?.similarArtists || [],
-    },
-  ];
 
   return (
     <View style={styles.container}>
@@ -405,7 +387,7 @@ export default function ArtistScreen() {
       </Animated.View>
 
       <AnimatedFlashList
-        data={sections}
+        data={rows}
         estimatedItemSize={260}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
@@ -420,7 +402,7 @@ export default function ArtistScreen() {
           />
         }
         ListHeaderComponent={headerView}
-        keyExtractor={(item: ArtistSection) => item.id}
+        keyExtractor={(item: ArtistRow) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 200 }}
         renderItem={renderSectionItem}
@@ -517,24 +499,32 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   audienceText: {
+    flex: 1,
     color: "rgba(255,255,255,0.7)",
     fontFamily: "sans-medium",
-  },
-  actionsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    width: "100%",
-  },
-  playButtonCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    // backgroundColor: "#fff",
-    justifyContent: "center",
-    alignItems: "center",
+    fontSize: 13,
+    lineHeight: 18,
   },
   sectionWrapper: {
     marginTop: -20,
+  },
+  aboutSection: {
+    marginTop: 28,
+    paddingHorizontal: 20,
+  },
+  aboutTitle: {
+    color: "#FAFAFA",
+    fontFamily: "sans-semibold",
+    fontSize: 22,
+    lineHeight: 28,
+    marginBottom: 10,
+    includeFontPadding: false,
+  },
+  aboutText: {
+    color: "#A1A1AA",
+    fontFamily: "sans-regular",
+    fontSize: 14,
+    lineHeight: 21,
+    includeFontPadding: false,
   },
 });

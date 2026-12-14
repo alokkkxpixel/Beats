@@ -1,7 +1,5 @@
 import Header from "@/components/Header";
-import { clearRecentActivity, getRecentActivity } from "@/src/lib/storage";
-import { musicService } from "@/src/services/musicService";
-import ytMusicService, { isYtVideoId } from "@/src/services/ytmusic/ytMusicService";
+import ytMusicService from "@/src/services/ytmusic/ytMusicService";
 import { usePlayerStore } from "@/src/store/usePlayerStore";
 import { usePlaylistStore } from "@/src/store/usePlaylistStore";
 import { useYouTubeAuthStore } from "@/src/store/useYouTubeAuthStore";
@@ -11,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { MoreVertical, Pencil, Trash2 } from "lucide-react-native";
-import { memo, useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Modal,
   StatusBar,
@@ -34,16 +32,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as any;
 
-import { useNetInfo } from "@react-native-community/netinfo";
-
-interface LibraryItemData {
-  id: string;
-  title: string;
-  subtitle: string;
-  type: string;
-  image?: any;
-}
-
 const getImageUri = (img: any): string => {
   let imageUrl = "";
 
@@ -53,114 +41,25 @@ const getImageUri = (img: any): string => {
     imageUrl = img;
   }
 
-  if (imageUrl.includes("50x50")) {
-    imageUrl = imageUrl.replace("50x50", "50x50");
-  }
+  if (!imageUrl) return "";
 
-  if (
-    imageUrl === "https://static.saavncdn.com/_i/share-image-2.png" ||
-    !imageUrl
-  ) {
-    return "https://staticweb6.jiosaavn.com/web6/jioindw/dist/1776919632/_i/default_images/default-artist-500x500.jpg";
+  if (/(ytimg\.com|googleusercontent\.com|ggpht\.com|youtube\.com)/.test(imageUrl)) {
+    if (/=w\d+-h\d+/.test(imageUrl)) {
+      return imageUrl.replace(/=w\d+-h\d+/, "=w500-h500");
+    }
+    if (/=s\d+/.test(imageUrl)) {
+      return imageUrl.replace(/=s\d+/, "=s500");
+    }
+    return imageUrl;
   }
 
   return imageUrl;
 };
 
-const LibraryItem = memo(
-  ({ item, disabled, isShortScreen }: { item: LibraryItemData; disabled?: boolean; isShortScreen?: boolean }) => {
-    const router = useRouter();
-    const setCurrentTrack = usePlayerStore((state) => state.setCurrentTrack);
-    const expandMoreOption = usePlayerStore((s) => s.expandMoreOption);
-    // Fix #4: Only subscribe to whether THIS row is active, not the entire currentTrack object
-    const isActive = usePlayerStore((s) => s.currentTrack?.id === item.id);
-    const setSelectedSongOption = usePlayerStore(
-      (s) => s.setSelectedSongOption,
-    );
-    const handleOption = async (item: any) => {
-      if (disabled) return;
-      const response = await musicService.getSongByIdandLink(
-        item.id,
-        item.url,
-      );
-      if (response.success && response.data[0]) {
-        setSelectedSongOption(response.data[0]);
-      } else {
-        setSelectedSongOption(item);
-      }
-      expandMoreOption();
-    };
-    const handlePress = () => {
-      if (disabled) return;
-      if (item.type === "song") {
-        setCurrentTrack(item as any);
-      } else if (item.type === "album") {
-        router.push({
-          pathname: "/album-detail",
-          params: { albumId: item.id },
-        });
-      } else if (item.type === "playlist") {
-        router.push({
-          pathname: "/playlist-detail",
-          params: { playlistId: item.id },
-        });
-      } else if (item.type === "artist") {
-        router.push({
-          pathname: "/artist/[id]",
-          params: { id: item.id },
-        });
-      }
-    };
-
-    const imageUri = getImageUri(item.image);
-
-    return (
-      <TouchableOpacity
-        activeOpacity={disabled ? 1 : 0.7}
-        className={`flex-row items-center px-4 ${isShortScreen ? "py-2" : "py-3"} ${disabled ? "opacity-40" : ""}`}
-        onPress={handlePress}
-      >
-        <View
-          className={`${isShortScreen ? "w-12 h-12" : "w-16 h-16"} mr-4 overflow-hidden bg-white/5 shadow-lg`}
-          style={{ borderRadius: item.type === "artist" ? (isShortScreen ? 24 : 32) : (isShortScreen ? 8 : 12) }}
-        >
-          <Image
-            source={
-              typeof item.image === "number" ? item.image : { uri: imageUri }
-            }
-            style={{ width: "100%", height: "100%" }}
-            contentFit="cover"
-            transition={400}
-          />
-        </View>
-
-        <View className="flex-1 justify-center">
-          <Text
-            className={`text-white font-sans-medium tracking-tight ${isShortScreen ? "text-[15px]" : "text-[17px]"}`}
-            numberOfLines={1}
-          >
-            {item.title}
-          </Text>
-          <Text
-            className={`text-gray-400 mt-1 capitalize ${isShortScreen ? "text-[12px]" : "text-[13px]"}`}
-            numberOfLines={1}
-          >
-            {item.subtitle || item.type}
-          </Text>
-        </View>
-      </TouchableOpacity>
-    );
-  },
-);
-LibraryItem.displayName = "LibraryItem";
-
 export default function LibraryScreen() {
   const { height } = useWindowDimensions();
   const isShortScreen = height < 700;
   const router = useRouter();
-  const netInfo = useNetInfo();
-  const isOffline = netInfo.isConnected === false;
-  const [recentActivity, setRecentActivity] = useState<LibraryItemData[]>([]);
   const insets = useSafeAreaInsets();
   const playlists = usePlaylistStore((s) => s.playlists);
   const liked = usePlayerStore((s) => s.likedSongs);
@@ -190,10 +89,6 @@ export default function LibraryScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      const activity = getRecentActivity().filter((item: any) =>
-        isYtVideoId(item?.id),
-      );
-      setRecentActivity(activity);
       loadPlaylists();
       loadSavedAlbums();
 
@@ -290,11 +185,6 @@ export default function LibraryScreen() {
     return [items[0], downloadsItem, ...ytItems, ...sortedRest];
   }, [liked, playlists, savedAlbums, downloadCount, ytEnabled, ytLibrary]);
 
-  const handleClear = () => {
-    clearRecentActivity();
-    setRecentActivity([]);
-  };
-
   const handleMenuPress = (playlist: any) => {
     setSelectedPlaylist(playlist);
     setMenuVisible(true);
@@ -375,12 +265,8 @@ export default function LibraryScreen() {
       </Animated.View>
 
       <AnimatedFlashList
-        data={recentActivity}
-        renderItem={({ item }: any) => (
-          <>
-            <LibraryItem item={item} disabled={isOffline} isShortScreen={isShortScreen} />
-          </>
-        )}
+        data={[] as any[]}
+        renderItem={() => null}
         estimatedItemSize={88}
         onScroll={scrollHandler}
         showsVerticalScrollIndicator={false}
@@ -395,7 +281,7 @@ export default function LibraryScreen() {
             {combinedPlaylistsAndAlbums.length > 0 && (
               <View className="px-4 pb-6 mt-4">
                 <Text className="text-white text-2xl font-sans-medium tracking-tighter mb-4">
-                  Your Recents & Saved
+                  Your Library
                 </Text>
                 {combinedPlaylistsAndAlbums.map((item, idx) => {
                   const imageUri = getImageUri(item.image);

@@ -33,6 +33,8 @@ export interface YtItem {
 
 export interface YtSection {
   title: string | null;
+  /** YouTube's shelf strapline, e.g. "SNUG MUSIC THAT FEELS LIKE A HUG". */
+  subtitle: string | null;
   items: YtItem[];
 }
 
@@ -47,10 +49,17 @@ export interface YtHeader {
   title: string;
   subtitle: string | null;
   description: string | null;
+  /** Square/cover artwork (albums, playlists). */
   thumbnail: string | null;
+  /** Wide hero image (artist banner). */
+  banner: string | null;
   artists: YtArtistRef[];
   trackCount: number | null;
   year: string | null;
+  /** e.g. `648M monthly audience` on artist pages. */
+  monthlyListeners: string | null;
+  /** e.g. `6.64M` from the subscribe button. */
+  subscribers: string | null;
 }
 
 export interface YtLyricLine {
@@ -93,6 +102,8 @@ export interface YtSong {
 
 export interface YtSectionResponse {
   title: string | null;
+  /** Shelf strapline, e.g. "SNUG MUSIC THAT FEELS LIKE A HUG". */
+  subtitle: string | null;
   items: YtSong[];
 }
 
@@ -140,8 +151,13 @@ export interface YtArtistResponse {
   artist: {
     id: string;
     name: string | null;
+    /** Hero banner from `musicImmersiveHeaderRenderer`. */
     thumbnail: string | null;
     description: string | null;
+    /** `648M monthly audience` — YouTube's own wording. */
+    monthlyListeners: string | null;
+    /** `6.64M` from the subscribe button. */
+    subscribers: string | null;
     sections: YtSectionResponse[];
   };
 }

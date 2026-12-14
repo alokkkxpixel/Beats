@@ -68,6 +68,12 @@ const CategoriesDetailsPage = ({
       image: item.thumbnail || item.image,
       primaryArtists: item.subtitle || artistsOf(item),
       url: item.url,
+      artists: Array.isArray(item.artists) ? item.artists : undefined,
+      album: item.album,
+      thumbnail: item.thumbnail,
+      subtitle: item.subtitle,
+      durationSeconds: item.durationSeconds,
+      year: item.year,
     } as any);
   };
 

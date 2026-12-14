@@ -1,11 +1,6 @@
-import CityHotSection from "@/components/home/CityHotSection";
 import QuickPicksSection from "@/components/home/QuickPicksSection";
-import RecentlyPlayedSection from "@/components/home/RecentlyPlayedSection";
 import TrendingSection from "@/components/home/TrendingSection";
-import RecommendedArtist from "@/components/RecommendedArtist";
-import { useHomePreviews, useSpecialForYou } from "@/src/hooks/useQueries";
-import { getRecentActivity } from "@/src/lib/storage";
-import { useFocusEffect } from "@react-navigation/native";
+import { useHomePreviews } from "@/src/hooks/useQueries";
 import { FlashList } from "@shopify/flash-list";
 import { useQueryClient } from "@tanstack/react-query";
 import { StatusBar } from "expo-status-bar";
@@ -33,7 +28,6 @@ import OfflineContent from "@/components/OfflineContent";
 import { useNetInfo } from "@react-native-community/netinfo";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { TopGenre } from "./explore";
 
 const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as any;
 
@@ -48,30 +42,14 @@ export default function Index() {
     netInfo.isConnected === false ||
     (netInfo.isConnected !== null && netInfo.isInternetReachable === false);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
-  const [recentActivity, setRecentActivity] = React.useState<any[]>([]);
-
-  useFocusEffect(
-    React.useCallback(() => {
-      setRecentActivity(getRecentActivity());
-    }, []),
-  );
 
   const translateY = useSharedValue(0);
   const scrollY = useSharedValue(0);
   const lastContentOffset = useSharedValue(0);
 
-  // 1. Fetch Home Data using TanStack Query
+  // 1. Fetch the native YouTube Music home feed. Every shelf comes from
+  // InnerTube; nothing on this screen is a hardcoded row.
   const { data, isLoading, refetch: refetchHomePreviews } = useHomePreviews();
-  const {
-    data: SpecialForYouData,
-    isLoading: SpecialForYouLoading,
-    refetch: refetchSpecialForYou,
-  } = useSpecialForYou();
-
-  // console.log("data", JSON.stringify(data, null, 2));
-  // console.log("SpecialForYouData", JSON.stringify(SpecialForYouData, null, 2));
-
-  const moodsAndGenres = data?.["promo:vx:data:76"] || [];
   // Time-based background logic
   const getBackgroundData = () => {
     const hour = new Date().getHours();
@@ -99,16 +77,12 @@ export default function Index() {
     setIsRefreshing(true);
 
     try {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["home-previews"] }),
-        queryClient.invalidateQueries({ queryKey: ["special-for-you"] }),
-      ]);
-
-      await Promise.all([refetchHomePreviews(), refetchSpecialForYou()]);
+      await queryClient.invalidateQueries({ queryKey: ["home-previews"] });
+      await refetchHomePreviews();
     } finally {
       setIsRefreshing(false);
     }
-  }, [queryClient, refetchHomePreviews, refetchSpecialForYou]);
+  }, [queryClient, refetchHomePreviews]);
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
@@ -153,92 +127,60 @@ export default function Index() {
 
   // Fix: Hooks must run before any conditional return
   const sections = React.useMemo(() => {
-    const items = [];
-    items.push({
-      id: "quick",
-      title: "Quick Picks",
-      type: "quickPicks",
-      data: data?.quick_picks,
-    });
-    if (recentActivity && recentActivity.length > 0) {
-      items.push({
-        id: "recentlyPlayed",
-        title: "Recently Played",
-        type: "recentlyPlayed",
-        data: recentActivity,
+    type HomeRow = {
+      id: string;
+      title: string;
+      subtitle?: string;
+      type: "quickPicks" | "trending";
+      data: any[];
+    };
+    const rows: HomeRow[] = [];
+
+    const nativeSections = Array.isArray(data?.sections) ? data.sections : [];
+    nativeSections.forEach((section: any, index: number) => {
+      const all: any[] = Array.isArray(section?.items) ? section.items : [];
+      if (all.length === 0) return;
+
+      const songs = all.filter(
+        (item) => item?.type === "song" || item?.type === "video",
+      );
+      const collections = all.filter(
+        (item) => item?.type !== "song" && item?.type !== "video",
+      );
+
+      const subtitle = section?.subtitle ?? undefined;
+      const title = section?.title ?? "";
+
+      // Shelves are homogeneous in practice; for a mixed shelf render the
+      // larger group first so YouTube's ordering is preserved.
+      const groups = [
+        {
+          type: "quickPicks" as const,
+          data: songs,
+          title: title || "Quick picks",
+        },
+        {
+          type: "trending" as const,
+          data: collections,
+          title: title || "Recommended",
+        },
+      ].filter((group) => group.data.length > 0);
+
+      if (songs.length < collections.length) groups.reverse();
+
+      groups.forEach((group) => {
+        rows.push({
+          id: `yt-${group.type}-${index}`,
+          title: group.title,
+          subtitle,
+          type: group.type,
+          data: group.data,
+        });
       });
-    }
-    items.push(
-      {
-        id: "trending",
-        title: "New & Trending",
-        type: "trending",
-        data: data?.newtrending || [],
-      },
-      {
-        id: "citymod",
-        title: data?.city_mod?.title,
-        subtitle: data?.city_mod?.subtitle,
-        type: "cityHot",
-        data: data?.city_mod?.data || [],
-      },
-      {
-        id: "foryou",
-        title: "For You",
-        subtitle: "Music just for you",
-        type: "foryou",
-        data: SpecialForYouData?.list || [],
-      },
-      {
-        id: "playlists",
-        title: "Top Playlists",
-        type: "playlists",
-        data: data?.topPlaylists || [],
-      },
-      {
-        id: "artist_recos",
-        title: data?.artist_recos?.title as string,
-        type: "artistrecos",
-        data: data?.artist_recos?.data || [],
-      },
-      {
-        id: "albums",
-        title: "New Releases",
-        type: "albums",
-        data: data?.newreleases || [],
-      },
-      { id: "charts", title: "Top Charts", type: "charts", data: data?.charts || [] },
-      {
-        id: "promo:vx:data:68",
-        title: data?.["promo:vx:data:68"]?.title,
-        subtitle: data?.["promo:vx:data:68"]?.subtitle,
-        type: "promo:vx:data:68",
-        data: data?.["promo:vx:data:68"]?.data || [],
-      },
-      {
-        id: "moodsAndGenres",
-        title: "Moods and Genres",
-        subtitle: "Discover new music",
-        type: "moodsAndGenres",
-        data: moodsAndGenres || [],
-      },
-      {
-        id: "promo:vx:data:185",
-        title: data?.["promo:vx:data:185"]?.title,
-        subtitle: data?.["promo:vx:data:185"]?.subtitle,
-        type: "promo:vx:data:185",
-        data: data?.["promo:vx:data:185"]?.data || [],
-      },
-      {
-        id: "promo:vx:data:69",
-        title: data?.["promo:vx:data:69"]?.title,
-        subtitle: data?.["promo:vx:data:69"]?.subtitle,
-        type: "promo:vx:data:69",
-        data: data?.["promo:vx:data:69"]?.data || [],
-      },
-    );
-    return items;
-  }, [data, SpecialForYouData, moodsAndGenres, recentActivity]);
+    });
+
+    return rows;
+  }, [data]);
 
   // Loading State is handled inline below to keep the header and background visible
 
@@ -337,20 +279,7 @@ export default function Index() {
             paddingBottom: 250,
           }}
           renderItem={({ item }: any) => {
-            if (item.type === "recentlyPlayed")
-              return <RecentlyPlayedSection data={item.data} />;
-            if (item.type === "quickPicks")
-              return <QuickPicksSection data={item.data} />;
-
-            if (item.type === "cityHot")
-              return (
-                <CityHotSection
-                  title={item.title}
-                  subtitle={item.subtitle}
-                  data={item.data}
-                />
-              );
-            if (item.type === "foryou")
+            if (item.type === "quickPicks") {
               return (
                 <QuickPicksSection
                   data={item.data}
@@ -358,41 +287,13 @@ export default function Index() {
                   subtitle={item.subtitle}
                 />
               );
-            if (item.type === "artistrecos") {
-              return <RecommendedArtist title={item.title} data={item.data} />;
             }
-            if (item.type === "moodsAndGenres") {
-              const itemData = Array.isArray(item.data) ? item.data : [];
-              return (
-                <TopGenre
-                  data={
-                    Array.from(
-                      {
-                        length: Math.ceil(itemData.length / 3),
-                      },
-                      (_, i) => itemData.slice(i * 3, i * 3 + 3),
-                    )
-                  }
-                  title={item.title}
-                  subtitle={item.subtitle}
-                />
-              );
-            }
-            if (item.type === "promo:vx:data:68") {
-              return (
-                <TrendingSection
-                  title={item.title}
-                  data={item.data}
-                  type={item.type}
-                />
-              );
-            }
-
             return (
               <TrendingSection
                 title={item.title}
+                subtitle={item.subtitle}
                 data={item.data}
-                type={item.type}
+                type="yt"
               />
             );
           }}

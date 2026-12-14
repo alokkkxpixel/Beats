@@ -1,6 +1,5 @@
 import { getAudioQualityKbps, getPreferredTrackUrl } from "@/src/lib/audioQuality";
 import {
-  addToRecentActivity,
   AudioQualityPreference,
   clearPlayerState as clearStoredPlayerState,
   getAudioQualityPreference,
@@ -13,7 +12,7 @@ import {
 } from "@/src/lib/storage";
 import { musicService } from "@/src/services/musicService";
 import { ensureYtProxy, isYtVideoId } from "@/src/services/ytmusic/ytMusicService";
-import { ytAudioUrl } from "@/src/services/ytmusic/transform";
+import { normalizeSongDetail, ytAudioUrl } from "@/src/services/ytmusic/transform";
 import { ExtractedColors } from "@/src/utils/extractAccentColor";
 import { SongDetail } from "@/types/jiosaavn";
 import { ToastAndroid } from "react-native";
@@ -29,8 +28,6 @@ import {
 } from "react-native-nitro-player";
 import { create } from "zustand";
 
-let lastLoggedTrackId = "";
-
 const formatArtworkUri = (path: string | null | undefined): string => {
   if (!path) return "";
   if (
@@ -41,6 +38,58 @@ const formatArtworkUri = (path: string | null | undefined): string => {
     return path;
   }
   return `file://${path}`;
+};
+
+/**
+ * Merge freshly fetched player metadata over the richer listing metadata.
+ * YouTube's `player` endpoint only exposes 16:9 video stills, so always keep
+ * the square music artwork already attached by the album/playlist listing.
+ */
+const isKnownArtistName = (value?: string | null): boolean =>
+  !!value &&
+  value.trim().length > 0 &&
+  !/^unknown artist$/i.test(value.trim());
+
+const mergeFreshTrack = (existing: any, fresh: any): any => {
+  const existingArtists = existing?.artists?.primary;
+  const freshArtists = fresh?.artists?.primary;
+  const existingHasArtists =
+    Array.isArray(existingArtists) &&
+    existingArtists.some((artist: any) => isKnownArtistName(artist?.name));
+  const freshHasArtists =
+    Array.isArray(freshArtists) &&
+    freshArtists.some((artist: any) => isKnownArtistName(artist?.name));
+
+  // `normalizeSongDetail` writes the literal "Unknown Artist" when a listing
+  // has no credits. Never let that placeholder win over a real name from the
+  // freshly fetched player metadata.
+  const primaryArtists =
+    (isKnownArtistName(existing?.primaryArtists)
+      ? existing.primaryArtists
+      : "") ||
+    (isKnownArtistName(fresh?.primaryArtists) ? fresh.primaryArtists : "") ||
+    existing?.primaryArtists ||
+    fresh?.primaryArtists ||
+    "Unknown Artist";
+
+  return {
+    ...fresh,
+    ...existing,
+    image: existing?.image?.length ? existing.image : (fresh?.image ?? []),
+    artists: existingHasArtists
+      ? existing.artists
+      : freshHasArtists
+        ? fresh.artists
+        : (existing?.artists ?? fresh?.artists),
+    primaryArtists,
+    singers: isKnownArtistName(existing?.singers)
+      ? existing.singers
+      : (fresh?.singers ?? existing?.singers),
+    album: existing?.album ?? fresh?.album,
+    duration: fresh?.duration || existing?.duration,
+    url: fresh?.url || existing?.url,
+    downloadUrl: fresh?.downloadUrl || existing?.downloadUrl,
+  };
 };
 
 const mapToTrackItem = (
@@ -395,24 +444,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       // The loopback proxy must exist before any YouTube URL is built.
       await ensureYtProxy().catch(() => undefined);
 
-      // Normalize the track first to handle both full SongDetail and partial listing/search items
-      const normalizedTrack = {
-        ...track,
-        id: track.id,
-        name: track.name || (track as any).title || "",
-        image: track.image,
-        primaryArtists:
-          track.primaryArtists ||
-          track.artists?.primary?.[0]?.name ||
-          (track as any).subtitle ||
-          (track as any).artist ||
-          "Unknown Artist",
-        album:
-          typeof track.album === "string"
-            ? track.album
-            : track.album?.name || (track as any).album || "",
-        url: track.url || (track as any).perma_url || "",
-      };
+      // Normalize native YouTube cards, partial rows and full SongDetail
+      // objects into one playable shape (image array + artists map).
+      const normalizedTrack = normalizeSongDetail(track);
 
       // 1. If we have a context queue (like an album/playlist), use it instead of suggestions
       if (contextQueue && contextQueue.length > 0) {
@@ -527,7 +561,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           fullTrack.url,
         );
         if (response.success && response.data[0]) {
-          fullTrack = response.data[0];
+          // Keep the richer listing metadata (proper artist list and album)
+          // and only take the fresher duration/stream fields from `player`.
+          fullTrack = mergeFreshTrack(fullTrack, response.data[0]);
           // Update store with full details
           set({
             currentTrack: fullTrack,
@@ -574,41 +610,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       await ensureYtProxy().catch(() => undefined);
       const selectedTrack = tracks[startIndex];
 
-      const normalizedSelectedTrack = {
-        ...selectedTrack,
-        id: selectedTrack.id,
-        name: selectedTrack.name || (selectedTrack as any).title || "",
-        image: selectedTrack.image,
-        primaryArtists:
-          selectedTrack.primaryArtists ||
-          selectedTrack.artists?.primary?.[0]?.name ||
-          (selectedTrack as any).subtitle ||
-          (selectedTrack as any).artist ||
-          "Unknown Artist",
-        album:
-          typeof selectedTrack.album === "string"
-            ? selectedTrack.album
-            : selectedTrack.album?.name || (selectedTrack as any).album || "",
-        url: selectedTrack.url || (selectedTrack as any).perma_url || "",
-      };
+      const normalizedSelectedTrack = normalizeSongDetail(selectedTrack);
 
-      const normalizedQueue = tracks.map((track) => ({
-        ...track,
-        id: track.id,
-        name: track.name || (track as any).title || "",
-        image: track.image,
-        primaryArtists:
-          track.primaryArtists ||
-          track.artists?.primary?.[0]?.name ||
-          (track as any).subtitle ||
-          (track as any).artist ||
-          "Unknown Artist",
-        album:
-          typeof track.album === "string"
-            ? track.album
-            : track.album?.name || (track as any).album || "",
-        url: track.url || (track as any).perma_url || "",
-      }));
+      const normalizedQueue = tracks.map((track) => normalizeSongDetail(track));
 
       // 1. Update store metadata IMMEDIATELY
       set({
@@ -688,7 +692,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           fullTrack.url,
         );
         if (response.success && response.data[0]) {
-          fullTrack = response.data[0];
+          fullTrack = mergeFreshTrack(fullTrack, response.data[0]);
 
           const updatedQueue = [...normalizedQueue];
           updatedQueue[startIndex] = fullTrack;
@@ -1040,27 +1044,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (state.position === position && state.duration === duration) return;
     set({ position, duration });
     get().persistPlayerState();
-
-    if (state.currentTrack && state.currentTrack.id !== lastLoggedTrackId) {
-      const isShortSong = duration > 0 && duration < 60;
-      const playThreshold = isShortSong ? duration * 0.8 : 60 * 3;
-      if (position >= playThreshold) {
-        lastLoggedTrackId = state.currentTrack.id;
-        addToRecentActivity({
-          id: state.currentTrack.id,
-          title:
-            state.currentTrack.name || (state.currentTrack as any).title || "",
-          image: state.currentTrack.image,
-          type: "song",
-          subtitle: state.currentTrack.primaryArtists || "Song",
-          url:
-            state.currentTrack.url ||
-            (state.currentTrack as any).perma_url ||
-            "",
-          timestamp: Date.now(),
-        });
-      }
-    }
   },
 
   setPlaying: (isPlaying) => {
@@ -1115,47 +1098,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       }
 
       // Restore the queue and current track
-      const normalizedQueue = savedState.queue.map((track: any) => ({
-        ...track,
-        id: track.id,
-        name: track.name || track.title || "",
-        image: track.image,
-        primaryArtists:
-          track.primaryArtists ||
-          track.artists?.primary?.[0]?.name ||
-          track.subtitle ||
-          track.artist ||
-          "Unknown Artist",
-        album:
-          typeof track.album === "string"
-            ? track.album
-            : track.album?.name || track.album || "",
-        url: track.url || track.perma_url || "",
-      }));
+      const normalizedQueue = savedState.queue.map((track: any) =>
+        normalizeSongDetail(track),
+      );
 
-      const normalizedCurrentTrack = {
-        ...savedState.currentTrack,
-        id: savedState.currentTrack.id,
-        name:
-          savedState.currentTrack.name || savedState.currentTrack.title || "",
-        image: savedState.currentTrack.image,
-        primaryArtists:
-          savedState.currentTrack.primaryArtists ||
-          savedState.currentTrack.artists?.primary?.[0]?.name ||
-          savedState.currentTrack.subtitle ||
-          savedState.currentTrack.artist ||
-          "Unknown Artist",
-        album:
-          typeof savedState.currentTrack.album === "string"
-            ? savedState.currentTrack.album
-            : savedState.currentTrack.album?.name ||
-              savedState.currentTrack.album ||
-              "",
-        url:
-          savedState.currentTrack.url ||
-          savedState.currentTrack.perma_url ||
-          "",
-      };
+      const normalizedCurrentTrack = normalizeSongDetail(
+        savedState.currentTrack,
+      );
 
       // Update store with restored state
       set({
@@ -1234,7 +1183,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           fullTrack.url,
         );
         if (response.success && response.data[0]) {
-          fullTrack = response.data[0];
+          fullTrack = mergeFreshTrack(fullTrack, response.data[0]);
           const updatedQueue = [...normalizedQueue];
           updatedQueue[savedState.currentIndex] = fullTrack;
 

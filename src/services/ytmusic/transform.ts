@@ -148,6 +148,76 @@ export function mapYtSong(item: YtItem): SongDetail {
   };
 }
 
+/**
+ * Accepts anything the UI hands to the player — a full `SongDetail`, a native
+ * YouTube card (`{ type, title, thumbnail, artists[] }`) or a thin partial
+ * (`{ id, name, image }`) — and returns a playable `SongDetail`.
+ *
+ * The player, queue sheet and full player read `image` as a quality array and
+ * `artists.primary`, so both are always normalized here. Without this, native
+ * home items reach the player with a plain string `thumbnail` and the artwork
+ * disappears.
+ */
+export function normalizeSongDetail(track: any): SongDetail {
+  if (!track) return track;
+
+  const nativeArtists = Array.isArray(track.artists) ? track.artists : null;
+  const isNative =
+    !!nativeArtists &&
+    (track.thumbnail != null || track.type != null) &&
+    !Array.isArray(track.image);
+
+  if (isNative) {
+    const album =
+      typeof track.album === "string"
+        ? { id: null, name: track.album }
+        : track.album ?? null;
+
+    return mapYtSong({
+      id: track.id,
+      kind: track.type ?? "song",
+      title: track.title || track.name || "",
+      subtitle: track.subtitle ?? null,
+      artists: nativeArtists
+        .filter((artist: any) => artist?.name)
+        .map((artist: any) => ({
+          name: artist.name,
+          id: artist.id ?? null,
+        })),
+      album: album
+        ? { name: album.name ?? null, id: album.id ?? null }
+        : null,
+      duration: track.duration ?? null,
+      durationSeconds: track.durationSeconds ?? null,
+      year: track.year ?? null,
+      thumbnail: track.thumbnail ?? null,
+      views: track.views ?? null,
+      browseId: null,
+      params: null,
+    });
+  }
+
+  const image =
+    typeof track.image === "string"
+      ? ytImageQualities(track.image)
+      : Array.isArray(track.image)
+        ? track.image
+        : track.thumbnail
+          ? ytImageQualities(track.thumbnail)
+          : [];
+
+  return {
+    ...track,
+    name: track.name || track.title || "",
+    image,
+    primaryArtists:
+      track.primaryArtists ||
+      track.subtitle ||
+      track.artist ||
+      "Unknown Artist",
+  } as SongDetail;
+}
+
 export function mapYtSongToSearchSong(item: YtItem): SearchSong {
   return {
     id: item.id,
@@ -242,9 +312,12 @@ function emptyHeader(item: YtItem): YtHeader {
     subtitle: item.subtitle,
     description: null,
     thumbnail: item.thumbnail,
+    banner: null,
     artists: item.artists,
     trackCount: null,
     year: item.year,
+    monthlyListeners: null,
+    subscribers: null,
   };
 }
 

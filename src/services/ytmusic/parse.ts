@@ -210,7 +210,18 @@ export function parseResponsive(renderer: any): YtItem | null {
   const id = videoId || browseId;
   if (!id) return null;
 
-  const durationText = findRunText(subtitleRuns, DURATION);
+  // Album/single rows keep the duration in `fixedColumns`, not in the
+  // subtitle byline, so look there before giving up on it.
+  const fixedRuns: any[] = (Array.isArray(renderer.fixedColumns)
+    ? renderer.fixedColumns
+    : []
+  ).flatMap(
+    (column: any) =>
+      column?.musicResponsiveListItemFixedColumnRenderer?.text?.runs ?? [],
+  );
+
+  const durationText =
+    findRunText(subtitleRuns, DURATION) ?? findRunText(fixedRuns, DURATION);
   const year = findRunText(subtitleRuns, YEAR);
   const views = findRunText(subtitleRuns, VIEWS);
 
@@ -225,7 +236,7 @@ export function parseResponsive(renderer: any): YtItem | null {
     durationSeconds: parseDuration(durationText),
     year,
     views,
-    thumbnail: thumbUrl(renderer.thumbnail),
+    thumbnail: thumbUrl(renderer.thumbnail) || thumbUrl(renderer),
     browseId,
     params: renderer.navigationEndpoint?.browseEndpoint?.params ?? null,
   });
@@ -268,7 +279,10 @@ export function parseTwoRow(renderer: any): YtItem | null {
     durationSeconds: parseDuration(durationText),
     year: findRunText(subtitleRuns, YEAR),
     views: findRunText(subtitleRuns, VIEWS),
-    thumbnail: thumbUrl(renderer.thumbnailRenderer),
+    thumbnail:
+      thumbUrl(renderer.thumbnailRenderer) ||
+      thumbUrl(renderer.thumbnail) ||
+      thumbUrl(renderer),
     browseId,
     params: renderer.navigationEndpoint?.browseEndpoint?.params ?? null,
   });
@@ -295,7 +309,7 @@ export function parseCard(renderer: any): YtItem | null {
       title,
       subtitle: textOf(renderer.subtitle) || null,
       artists: artistsFromRuns(renderer.subtitle?.runs ?? []),
-      thumbnail: thumbUrl(renderer.thumbnail),
+      thumbnail: thumbUrl(renderer.thumbnail) || thumbUrl(renderer),
       browseId,
     });
   }
@@ -325,7 +339,7 @@ export function parsePanel(renderer: any): YtItem | null {
     duration: durationText,
     durationSeconds: parseDuration(durationText),
     views: findRunText(bylineRuns, VIEWS),
-    thumbnail: thumbUrl(renderer.thumbnail),
+    thumbnail: thumbUrl(renderer.thumbnail) || thumbUrl(renderer),
   });
 }
 
@@ -351,6 +365,33 @@ export function parseSection(container: any): YtSection | null {
     textOf(source.title) ||
     null;
 
+  // YouTube shows a strapline under some shelf titles ("SNUG MUSIC THAT FEELS
+  // LIKE A HUG", "THE HITS OF 2026", …). Keep it so the UI renders the real
+  // shelf subtitle instead of an invented one. Layouts differ between signed-in
+  // and anonymous feeds, so also search the header tree for the first
+  // `strapline`/`subtitle` node.
+  const header = source.header ?? {};
+  let subtitle =
+    textOf(header?.musicCarouselShelfBasicHeaderRenderer?.strapline) ||
+    textOf(first(header, "strapline")) ||
+    textOf(first(header, "subtitle")) ||
+    textOf(source.subtitle) ||
+    null;
+
+  // Some signed-in feeds omit `strapline` from the header tree but still put
+  // the same text in the header's accessibility label (`"STRAPLINE Title"`).
+  if (!subtitle && title) {
+    const a11y = first(header, "accessibilityData");
+    const label = String(
+      a11y?.accessibilityData?.label ?? a11y?.label ?? "",
+    ).trim();
+    if (label.endsWith(title)) {
+      subtitle = label.slice(0, -title.length).trim() || null;
+    } else if (label.startsWith(title)) {
+      subtitle = label.slice(title.length).trim() || null;
+    }
+  }
+
   const contents: any[] =
     source.contents ??
     source.items?.map((entry: any) => entry) ??
@@ -369,7 +410,7 @@ export function parseSection(container: any): YtSection | null {
   }
 
   if (items.length === 0) return null;
-  return { title, items };
+  return { title, subtitle, items };
 }
 
 /** Flatten the section lists of a browse/search response. */
@@ -427,6 +468,15 @@ export function parseHeader(json: any, fallbackId?: string | null): YtHeader {
 
   const title = textOf(header.title) || textOf(editable?.header?.title) || "";
 
+  // Artists put the hero artwork, audience count and subscriber count in the
+  // immersive header. Keep the raw YouTube values instead of reformatting them
+  // so the UI can render exactly what YouTube Music shows.
+  const immersive = first(json, "musicImmersiveHeaderRenderer") ?? header;
+  const subscribeButton =
+    immersive?.subscriptionButton?.subscribeButtonRenderer ??
+    first(json, "subscribeButtonRenderer");
+  const banner = thumbUrl(immersive?.thumbnail) || thumbUrl(header.thumbnail);
+
   // Artists can live in `subtitle` runs (album), `straplineTextOne` (album
   // header) or the editable playlist header.
   const subtitleRuns: any[] = [
@@ -457,9 +507,18 @@ export function parseHeader(json: any, fallbackId?: string | null): YtHeader {
       textOf(first(json, "musicDescriptionShelfRenderer")?.description) ||
       null,
     thumbnail: thumbUrl(header.thumbnail) || thumbUrl(header),
+    banner,
     artists: artistsFromRuns(subtitleRuns),
     trackCount: trackMatch ? Number(trackMatch[1].replace(/,/g, "")) : null,
     year: yearMatch ? yearMatch[0] : null,
+    monthlyListeners:
+      textOf(immersive?.monthlyListenerCount) ||
+      textOf(header.monthlyListenerCount) ||
+      null,
+    subscribers:
+      textOf(subscribeButton?.subscriberCountText) ||
+      textOf(subscribeButton?.subscriberCountWithSubscribeText) ||
+      null,
   };
 }
 
@@ -558,7 +617,7 @@ export function parseSearch(json: any): YtSection[] {
 
   // Some search responses put rows straight into musicShelfContinuation.
   const items = parseTracks(json);
-  return items.length > 0 ? [{ title: null, items }] : [];
+  return items.length > 0 ? [{ title: null, subtitle: null, items }] : [];
 }
 
 /**

@@ -22,6 +22,30 @@ import PlayIcon from "@/assets/app-icons/play-withoutBg.svg";
 
 import TextTicker from "react-native-text-ticker";
 import useTrackAccentColor from "../src/hooks/useTrackAccentColor";
+
+/** The normalizer writes this placeholder when a listing has no credits. */
+const isRealArtistName = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.trim().length > 0 &&
+  !/^unknown artist$/i.test(value.trim());
+
+/** Cover URL from a quality array, a plain string or a native thumbnail. */
+const coverUrl = (song: any): string => {
+  if (!song) return "";
+  if (typeof song.image === "string" && song.image) return song.image;
+  if (Array.isArray(song.image) && song.image.length > 0) {
+    const pick = (entry: any) =>
+      typeof entry === "string" ? entry : entry?.url;
+    return (
+      pick(song.image[1]) ||
+      pick(song.image[0]) ||
+      pick(song.image[song.image.length - 1]) ||
+      ""
+    );
+  }
+  return song.thumbnail || "";
+};
+
 const MiniPlayer = React.memo(function MiniPlayer() {
   const { height } = useWindowDimensions();
   const isShortScreen = height < 700;
@@ -49,17 +73,23 @@ const MiniPlayer = React.memo(function MiniPlayer() {
   const trackImage = isLoaded
     ? localPath
       ? localPath.startsWith("file://") ? localPath : `file://${localPath}`
-      : (currentTrack as any).image?.[1]?.url ||
-        (originalSong as any)?.image?.[1]?.url ||
-        (originalSong as any)?.image?.[0]?.url
+      : coverUrl(currentTrack) || coverUrl(originalSong)
     : "";
   const primaryArtists = (currentTrack as any)?.artists?.primary;
+  const primaryArtistNames = Array.isArray(primaryArtists)
+    ? primaryArtists
+        .map((artist: any) => artist?.name)
+        .filter(isRealArtistName)
+        .join(", ")
+    : "";
   const artistName = isLoaded
-    ? originalSong?.primaryArtists ||
-      (primaryArtists?.length
-        ? primaryArtists.map((artist: any) => artist.name).join(", ")
+    ? (isRealArtistName(originalSong?.primaryArtists)
+        ? originalSong.primaryArtists
         : null) ||
-      originalSong?.subtitle ||
+      primaryArtistNames ||
+      (isRealArtistName(originalSong?.subtitle)
+        ? originalSong.subtitle
+        : null) ||
       "Unknown Artist"
     : "";
   const togglePlay = async () => {

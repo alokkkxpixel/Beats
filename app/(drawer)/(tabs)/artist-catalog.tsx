@@ -77,8 +77,12 @@ const getImageUri = (img: any): string => {
     url = img;
   }
 
-  if (url === "https://static.saavncdn.com/_i/share-image-2.png" || !url) {
-    return "https://staticweb6.jiosaavn.com/web6/jioindw/dist/1776919632/_i/default_images/default-artist-500x500.jpg";
+  if (!url) return "";
+
+  if (/(ytimg\.com|googleusercontent\.com|ggpht\.com|youtube\.com)/.test(url)) {
+    if (/=w\d+-h\d+/.test(url)) return url.replace(/=w\d+-h\d+/, "=w500-h500");
+    if (/=s\d+/.test(url)) return url.replace(/=s\d+/, "=s500");
+    return url;
   }
 
   return url;

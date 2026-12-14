@@ -29,14 +29,15 @@ export default function RecommendedArtist({
   if (!data || data.length === 0) return <></>;
   const renderItem = ({ item }: { item: any }) => {
     // console.log("item", JSON.stringify(item.image_url, null, 2));
-    // Normalization logic for artist objects
+    // Normalization logic for native YouTube artists and legacy artist objects
     const displayTitle = item.name || item.title || "";
-    // Description can be followers or role or just a generic label
+    // Description can be followers or role or a generic label
     const displaySubtitle =
       item.subtitle || item.role || item.description || "Artist";
 
-    // Smart image picker: handles array (mapped), object array (raw), or plain string
-    // Fix #7: Pure function — no mutations to source data
+    // Smart image picker: handles native `thumbnail`, array (mapped), object
+    // array (raw), or plain string. YouTube URLs are resized in place; the old
+    // JioSaavn `-150x150.jpg` suffix must never be appended to them.
     const getImageUri = (img: any): string => {
       if (Array.isArray(img)) {
         const target = img[2] || img[1] || img[0] || "";
@@ -48,6 +49,11 @@ export default function RecommendedArtist({
         return url;
       }
       if (typeof img === "string" && img) {
+        if (/(ytimg\.com|googleusercontent\.com|ggpht\.com|youtube\.com)/.test(img)) {
+          if (/=w\d+-h\d+/.test(img)) return img.replace(/=w\d+-h\d+/, "=w500-h500");
+          if (/=s\d+/.test(img)) return img.replace(/=s\d+/, "=s500");
+          return img;
+        }
         if (img.includes("50x50")) {
           return img.replace("50x50", "150x150");
         } else if (img.includes("150x150")) {
@@ -61,10 +67,13 @@ export default function RecommendedArtist({
 
     const handlePress = () => {
       navigation.navigate("artist/[id]", {
-        id: Number(item.id),
+        // YouTube channel ids start with `UC`; never coerce them to a number.
+        id: String(item.browseId || item.id),
         url: item.url || item.perma_url,
       });
     };
+
+    const imageUri = getImageUri(item.thumbnail || item.image_url || item.image);
 
     return (
       <Pressable
@@ -83,7 +92,7 @@ export default function RecommendedArtist({
           ]}
         >
           <Image
-            source={{ uri: getImageUri(item.image_url || item.image) }}
+            source={{ uri: imageUri }}
             style={styles.image}
             contentFit="cover"
             transition={300}
@@ -95,7 +104,6 @@ export default function RecommendedArtist({
               styles.cardTitle,
               isShortScreen && { fontSize: 12, lineHeight: 15 },
             ]}
-            className="font-sans-medium text-white"
             numberOfLines={1}
           >
             {displayTitle}
@@ -105,7 +113,6 @@ export default function RecommendedArtist({
               styles.description,
               isShortScreen && { fontSize: 10, lineHeight: 13 },
             ]}
-            className="font-sans-light"
             numberOfLines={1}
           >
             {displaySubtitle}
@@ -121,14 +128,14 @@ export default function RecommendedArtist({
         <View style={{ flex: 1 }}>
           <Text
             style={[styles.title, isShortScreen && { fontSize: 18 }]}
-            className="font-sans-semibold tracking-tighter text-2xl text-white"
+            numberOfLines={1}
           >
             {title}
           </Text>
           {subtitle && (
             <Text
               style={[styles.subtitle, isShortScreen && { fontSize: 11 }]}
-              className="font-sans-medium text-zinc-400"
+              numberOfLines={1}
             >
               {subtitle}
             </Text>
@@ -161,11 +168,19 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   title: {
-    // fontSize: 22,
+    color: "#FAFAFA",
+    fontFamily: "sans-semibold",
+    fontSize: 22,
+    lineHeight: 28,
+    includeFontPadding: false,
   },
   subtitle: {
+    color: "#A1A1AA",
+    fontFamily: "sans-regular",
     fontSize: 13,
+    lineHeight: 18,
     marginTop: 2,
+    includeFontPadding: false,
   },
   moreBtn: {
     color: "#AAAAAA",
@@ -207,14 +222,20 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   cardTitle: {
+    color: "#FAFAFA",
+    fontFamily: "sans-medium",
     fontSize: 14,
-    fontWeight: "700",
+    lineHeight: 18,
     textAlign: "center",
     marginBottom: 2,
+    includeFontPadding: false,
   },
   description: {
     color: "#AAAAAA",
+    fontFamily: "sans-light",
     fontSize: 12,
+    lineHeight: 16,
     textAlign: "center",
+    includeFontPadding: false,
   },
 });

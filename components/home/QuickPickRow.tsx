@@ -34,6 +34,15 @@ function QuickPickRow({ item }: QuickPickRowProps): React.JSX.Element {
       image: item.cover,
       primaryArtists: item.artist,
       url: link || item.url,
+      // Preserve the native YouTube fields so the player can rebuild a full
+      // SongDetail (artwork, album, artist metadata).
+      artists: (item as any).artists,
+      album: (item as any).album,
+      thumbnail: (item as any).thumbnail,
+      subtitle: (item as any).subtitle,
+      duration: (item as any).duration,
+      durationSeconds: (item as any).durationSeconds,
+      year: (item as any).year,
     };
     setCurrentTrack(partialTrack as any);
     
@@ -55,7 +64,9 @@ function QuickPickRow({ item }: QuickPickRowProps): React.JSX.Element {
     if (item.artistId || item.artistUrl) {
       router.push({
         pathname: "/artist/[id]",
-        params: { id: Number(item.artistId), url: item.artistUrl },
+        // YouTube channel ids are `UC…` strings; coercing to Number() turned
+        // them into NaN and opened an empty artist page.
+        params: { id: String(item.artistId || ""), url: item.artistUrl },
       });
     }
   };

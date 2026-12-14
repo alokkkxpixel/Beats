@@ -129,6 +129,13 @@ export default function QuickPicksSection({
         item.albumId ||
         item.more_info?.album_id,
       albumUrl: item.albumUrl || item.more_info?.album_url,
+      // Native YouTube fields, kept for the player's SongDetail mapping.
+      artists: Array.isArray(item.artists) ? item.artists : undefined,
+      thumbnail: item.thumbnail,
+      subtitle: item.subtitle,
+      duration: item.duration,
+      durationSeconds: item.durationSeconds,
+      year: item.year,
     }));
     // console.log("normalized", normalized[2]?.title);
     const chunks = [];
@@ -149,12 +156,17 @@ export default function QuickPicksSection({
               styles.heading,
               isShortScreen && { fontSize: 18, lineHeight: 22 },
             ]}
-            className="text-2xl font-sans-medium "
           >
             {title}
           </Text>
           {subtitle ? (
-            <Text className="text-sm font-sans-light text-gray-200">
+            <Text
+              style={[
+                styles.subtitle,
+                isShortScreen && { fontSize: 11, lineHeight: 15 },
+              ]}
+              numberOfLines={1}
+            >
               {subtitle}
             </Text>
           ) : null}
@@ -277,6 +289,20 @@ const styles = StyleSheet.create({
 
   heading: {
     color: "#FAFAFA",
+    fontFamily: "sans-medium",
+    fontSize: 22,
+    lineHeight: 28,
+    includeFontPadding: false,
+  },
+
+  subtitle: {
+    color: "#A1A1AA",
+    fontFamily: "sans-regular",
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.2,
+    textTransform: "uppercase",
+    includeFontPadding: false,
   },
 
   playAllButton: {

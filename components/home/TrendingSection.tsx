@@ -17,14 +17,13 @@ import PlayingIndicator from "../PlayingIndicator";
 
 interface TrendingSectionProps {
   title?: string;
+  /** YouTube shelf strapline, rendered under the title when present. */
+  subtitle?: string;
   /** Native YouTube items or legacy playlist/album objects. */
   data: any[];
   type: string;
   onMorePress?: () => void;
 }
-
-// ✅ Static constant outside component — not recalculated on every cell recycle
-const BLURHASH = "L6PZfSi_.AyE_3t7t7R**0o#DgR4";
 
 // ✅ Pure module-level function — not recreated inside renderItem on every cell recycle
 // Smart image picker: handles array (mapped), object array (raw), or plain string
@@ -37,7 +36,15 @@ const getImageUri = (img: any): string => {
     return url;
   }
   if (typeof img === "string" && img) {
-    // YouTube thumbnails carry their size in the URL (`=w60-h60`, `=s192`).
+    // YouTube thumbnails carry their size in the URL (`=w60-h60`, `=s192`) or
+    // are plain `i.ytimg.com/.../hqdefault.jpg` files. Never apply the
+    // JioSaavn `-500x500.jpg` suffix to those — it produces a 404 and a blank
+    // cover (this is what hid some "Mixed for you" artwork).
+    if (/(ytimg\.com|googleusercontent\.com|ggpht\.com|youtube\.com)/.test(img)) {
+      if (/=w\d+-h\d+/.test(img)) return img.replace(/=w\d+-h\d+/, "=w500-h500");
+      if (/=s\d+/.test(img)) return img.replace(/=s\d+/, "=s500");
+      return img;
+    }
     if (/=w\d+-h\d+/.test(img)) return img.replace(/=w\d+-h\d+/, "=w500-h500");
     if (/=s\d+/.test(img)) return img.replace(/=s\d+/, "=s500");
     if (img.includes("50x50")) return img.replace("50x50", "500x500");
@@ -50,6 +57,7 @@ const getImageUri = (img: any): string => {
 
 export default function TrendingSection({
   title,
+  subtitle,
   data,
   type,
   onMorePress,
@@ -59,7 +67,6 @@ export default function TrendingSection({
   const isShortScreen = height < 700;
   const cardSize = isShortScreen ? 110 : 135;
   const setCurrentTrack = usePlayerStore((state) => state.setCurrentTrack);
-  if (!data || data.length === 0) return <></>;
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const [failedImages, setFailedImages] = React.useState<Set<string>>(
     new Set(),
@@ -243,13 +250,22 @@ export default function TrendingSection({
       }
       const isCurrent = currentTrack?.id === item.id;
       const handlePress = () => {
-        if (itemType === "song") {
+        if (itemType === "song" || itemType === "video") {
           const partialTrack = {
             id: id,
             name: displayTitle,
             image: displayImage,
             primaryArtists: artists || displaySubtitle,
             url: url,
+            // Keep the native fields so the player can rebuild a full
+            // SongDetail (artwork, album, artist page links).
+            artists: Array.isArray(item.artists) ? item.artists : undefined,
+            album: item.album,
+            thumbnail: item.thumbnail,
+            subtitle: item.subtitle,
+            duration: item.duration,
+            durationSeconds: item.durationSeconds,
+            year: item.year,
           };
           setCurrentTrack(partialTrack as any);
         } else {
@@ -295,7 +311,6 @@ export default function TrendingSection({
           </View>
           <Text
             style={styles.cardTitle}
-            className="font-sans-semibold text-white"
             numberOfLines={1}
             ellipsizeMode="tail"
           >
@@ -306,7 +321,6 @@ export default function TrendingSection({
               styles.description,
               isShortScreen && { fontSize: 11, lineHeight: 15 },
             ]}
-            className="font-sans-light tracking-tight capitalize"
             numberOfLines={1}
             ellipsizeMode="tail"
           >
@@ -318,20 +332,35 @@ export default function TrendingSection({
     [type, navigation, setCurrentTrack, failedImages, handleImageError],
   );
 
+  if (!data || data.length === 0) return <></>;
+
   return (
     <View style={[styles.container, isShortScreen && { marginTop: 15 }]}>
       <View style={styles.header}>
-        <Text
-          style={[
-            styles.title,
-            isShortScreen && { fontSize: 18, lineHeight: 22 },
-          ]}
-          className="font-sans-semibold text-white"
-          numberOfLines={2}
-          ellipsizeMode="tail"
-        >
-          {title}
-        </Text>
+        <View style={styles.headerText}>
+          <Text
+            style={[
+              styles.title,
+              isShortScreen && { fontSize: 18, lineHeight: 22 },
+            ]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text
+              style={[
+                styles.subtitle,
+                isShortScreen && { fontSize: 10, lineHeight: 14 },
+              ]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
       </View>
       <FlatList
         data={data}
@@ -364,14 +393,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20, // Matches your Header padding
     marginBottom: 16,
   },
-  title: {
+  headerText: {
     flex: 1,
+    gap: 2,
+  },
+  title: {
     flexShrink: 1,
+    color: "#FAFAFA",
+    fontFamily: "sans-semibold",
     fontSize: 22,
     lineHeight: 28,
-    marginRight: 12,
     includeFontPadding: false,
     // letterSpacing: -0.5,
+  },
+  subtitle: {
+    color: "#A1A1AA",
+    fontFamily: "sans-regular",
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.2,
+    textTransform: "uppercase",
+    includeFontPadding: false,
   },
   moreBtn: {
     color: "#AAAAAA",
@@ -419,15 +461,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   cardTitle: {
-    // color: "#FFFFFF",
+    color: "#FAFAFA",
+    fontFamily: "sans-semibold",
     fontSize: 14,
-    // fontWeight: "700",
     lineHeight: 18,
     includeFontPadding: false,
     marginBottom: 2,
   },
   description: {
     color: "#AAAAAA",
+    fontFamily: "sans-regular",
     fontSize: 13,
     lineHeight: 18,
     includeFontPadding: false,

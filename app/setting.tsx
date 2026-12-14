@@ -5,7 +5,6 @@ import { useYouTubeAuthStore } from "@/src/store/useYouTubeAuthStore";
 import {
   calculateStorageUsage,
   clearAllCache,
-  clearRecentActivity,
   clearSearchHistory,
   formatBytes,
   getAudioQualityPreference,
@@ -237,17 +236,6 @@ export default function SettingsScreen() {
                 onPress={() => {
                   clearSearchHistory();
                   ToastAndroid.show("Search cache cleared", ToastAndroid.SHORT);
-                  loadStorageData();
-                }}
-              />
-              <CacheItem
-                label="History cache"
-                onPress={() => {
-                  clearRecentActivity();
-                  ToastAndroid.show(
-                    "History cache cleared",
-                    ToastAndroid.SHORT,
-                  );
                   loadStorageData();
                 }}
               />

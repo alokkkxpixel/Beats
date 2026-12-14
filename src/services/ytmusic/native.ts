@@ -10,15 +10,12 @@
  * `transform.ts` is only used as a view adapter by screens that still render
  * the old track model.
  */
-import type { SongDetail } from "../../../types/jiosaavn";
-import { mapYtSong } from "./transform";
 import type {
   YtAlbumResponse,
   YtArtistResponse,
   YtHome,
   YtHomeResponse,
   YtItem,
-  YtItemKind,
   YtPlaylistResponse,
   YtSearchResponse,
   YtSection,
@@ -52,6 +49,7 @@ export function toYtSong(item: YtItem): YtSong {
 export function toYtSection(section: YtSection): YtSectionResponse {
   return {
     title: section.title,
+    subtitle: section.subtitle ?? null,
     items: section.items.map(toYtSong),
   };
 }
@@ -131,7 +129,10 @@ export function toYtArtist(
     header: {
       title: string;
       thumbnail: string | null;
+      banner: string | null;
       description: string | null;
+      monthlyListeners: string | null;
+      subscribers: string | null;
     };
     sections: YtSection[];
     description: string | null;
@@ -142,8 +143,10 @@ export function toYtArtist(
     artist: {
       id,
       name: page.header.title || null,
-      thumbnail: page.header.thumbnail ?? null,
+      thumbnail: page.header.banner ?? page.header.thumbnail ?? null,
       description: page.description ?? page.header.description ?? null,
+      monthlyListeners: page.header.monthlyListeners ?? null,
+      subscribers: page.header.subscribers ?? null,
       sections: page.sections
         .map(toYtSection)
         .filter((section) => section.items.length > 0),

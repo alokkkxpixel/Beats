@@ -22,7 +22,10 @@ export const useLyrics = (
 
 export const useHomePreviews = (languages: string[] = getMusicLanguages()) => {
   return useQuery({
-    queryKey: ["home-previews", languages.join(",")],
+    // The version segment forces a new cache entry after the parser started
+    // returning shelf subtitles. Without it, a hot-reloaded app keeps the old
+    // in-memory home response (titles only) and the subtitles never appear.
+    queryKey: ["home-previews", "native-v2", languages.join(",")],
     queryFn: () => musicService.getHomePreviews(languages),
   });
 };
@@ -239,6 +242,29 @@ export const useArtist = (
       return previousArtistKey === artistKey ? previousData : undefined;
     },
     enabled: !!artistId || !!artistUrl,
+  });
+};
+
+/**
+ * Full YouTube Music artist page, straight from InnerTube.
+ *
+ * `useArtist` above still returns the legacy `ArtistType` adapter that the
+ * artist catalogue page paginates. This hook returns the native response with
+ * every shelf YouTube sends (Top songs, Albums, Singles & EPs, Videos, Live
+ * performances, Featured on, Playlists, Fans might also like…) plus the
+ * immersive header (banner, monthly audience, subscribers, about).
+ */
+export const useArtistNative = (
+  artistId: string | null,
+  artistUrl: string | null = null,
+) => {
+  const artistKey = artistId || artistUrl;
+  return useQuery({
+    // Versioned so a stale cached artist object from the old flattened mapper
+    // cannot hide the new native header/shelves after a Fast Refresh.
+    queryKey: ["artist-native", "v1", artistKey],
+    queryFn: () => musicService.getArtist(artistId || artistUrl!),
+    enabled: !!artistKey,
   });
 };
 

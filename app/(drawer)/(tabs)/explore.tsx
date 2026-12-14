@@ -143,6 +143,12 @@ export default function ExploreScreen() {
               image: item.thumbnail || item.image,
               primaryArtists: item.subtitle || artistNames || "",
               url: item.url,
+              artists: Array.isArray(item.artists) ? item.artists : undefined,
+              album: item.album,
+              thumbnail: item.thumbnail,
+              subtitle: item.subtitle,
+              durationSeconds: item.durationSeconds,
+              year: item.year,
             } as any);
           }
         }}

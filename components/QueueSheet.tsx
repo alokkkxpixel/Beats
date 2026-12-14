@@ -32,6 +32,29 @@ function getLuminance(hex: string): number {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
+/** The normalizer writes this placeholder when a listing has no credits. */
+const isRealArtistName = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.trim().length > 0 &&
+  !/^unknown artist$/i.test(value.trim());
+
+/** Cover URL from a quality array, a plain string or a native thumbnail. */
+const coverUrl = (song: any): string => {
+  if (!song) return "";
+  if (typeof song.image === "string" && song.image) return song.image;
+  if (Array.isArray(song.image) && song.image.length > 0) {
+    const pick = (entry: any) =>
+      typeof entry === "string" ? entry : entry?.url;
+    return (
+      pick(song.image[1]) ||
+      pick(song.image[0]) ||
+      pick(song.image[song.image.length - 1]) ||
+      ""
+    );
+  }
+  return song.thumbnail || "";
+};
+
 const QueueSheet = () => {
   const queue = usePlayerStore((state) => state.queue);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
@@ -43,6 +66,7 @@ const QueueSheet = () => {
     (state) => state.isFetchingSuggestions,
   );
   const isShuffleEnabled = usePlayerStore((state) => state.isShuffleEnabled);
+  const activePlaylistId = usePlayerStore((state) => state.activePlaylistId);
   const fetchAndAppendSuggestions = usePlayerStore(
     (state) => state.fetchAndAppendSuggestions,
   );
@@ -59,9 +83,7 @@ const QueueSheet = () => {
   const originalSong =
     (currentTrack as any)?.extraPayload?.song || currentTrack;
   const currentTrackImage = currentTrack
-    ? (currentTrack as any).image?.[1]?.url ||
-      (originalSong as any)?.image?.[1]?.url ||
-      (originalSong as any)?.image?.[0]?.url
+    ? coverUrl(currentTrack) || coverUrl(originalSong)
     : "";
 
   // Auto-scroll to current track when opened
@@ -131,19 +153,35 @@ const QueueSheet = () => {
     return "transparent";
   }, [accentColor]);
 
-  // Fetch suggestions when queue is small and sheet is opened
+  // Fetch suggestions when queue is small and sheet is opened. `activePlaylistId`
+  // is part of the dependency list because the queue exists slightly before the
+  // native playlist id is assigned (metadata fetch happens first).
   useEffect(() => {
-    if (isQueueOpen && queue.length === 1 && currentTrack) {
+    if (
+      isQueueOpen &&
+      queue.length === 1 &&
+      currentTrack &&
+      activePlaylistId
+    ) {
       fetchAndAppendSuggestions(currentTrack.id);
     }
-  }, [isQueueOpen, queue.length, currentTrack, fetchAndAppendSuggestions]);
+  }, [
+    isQueueOpen,
+    queue.length,
+    currentTrack,
+    activePlaylistId,
+    fetchAndAppendSuggestions,
+  ]);
 
   const renderTrackItem = useCallback(
     ({ item }: { item: SongDetail; index: number }) => {
       const isCurrent = item.id === currentTrack?.id;
       const artistName =
-        item.primaryArtists ||
-        item.artists?.primary?.[0]?.name ||
+        (isRealArtistName(item.primaryArtists) ? item.primaryArtists : null) ||
+        item.artists?.primary
+          ?.map((artist) => artist?.name)
+          .filter(isRealArtistName)
+          .join(", ") ||
         "Unknown Artist";
 
       const views = formatPlayCount(item.playCount);
@@ -158,7 +196,7 @@ const QueueSheet = () => {
           {/* Cover */}
           <View style={styles.imageContainer}>
             <Image
-              source={{ uri: item.image?.[1]?.url || item.image?.[0]?.url }}
+              source={{ uri: coverUrl(item) }}
               style={styles.trackArt}
             />
 

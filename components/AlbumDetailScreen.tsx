@@ -6,7 +6,6 @@ import MoreIcon from "@/assets/app-icons/more.svg";
 import PlayIcon from "@/assets/app-icons/play.svg";
 import SaveToLibraryIcon from "@/assets/app-icons/savetolibrary.svg";
 import SearchIcon from "@/assets/app-icons/search.svg";
-import { addToRecentActivity } from "@/src/lib/storage";
 import { musicService } from "@/src/services/musicService";
 import { useDownloadStore } from "@/src/store/useDownloadStore";
 import { usePlayerStore } from "@/src/store/usePlayerStore";
@@ -15,7 +14,7 @@ import {
   extractAccentColor,
   ExtractedColors,
 } from "@/src/utils/extractAccentColor";
-import { formatPlayCount } from "@/src/utils/transform";
+import { formatDuration, formatPlayCount } from "@/src/utils/transform";
 import { AlbumResponse, Song } from "@/types/jiosaavn";
 import { useNetInfo } from "@react-native-community/netinfo";
 import { FlashList } from "@shopify/flash-list";
@@ -47,6 +46,14 @@ interface AlbumDetailProps {
 
 const TypedFlashList = FlashList as any;
 
+/** Join album artist names the way YouTube Music does: `A & B`, `A, B & C`. */
+const joinArtistNames = (names: string[]): string => {
+  if (names.length === 0) return "";
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} & ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+};
+
 const TrackItem = React.memo(function TrackItem({
   item,
   index,
@@ -62,9 +69,27 @@ const TrackItem = React.memo(function TrackItem({
   onPress: () => void;
   albumId?: string;
 }) {
-  const imageUri = item.image?.[1]?.url || item.image?.[0]?.url;
-  const artist = item.artists?.primary?.[0]?.name || artistName;
-  const duration = item.duration ? (item.duration / 60).toFixed(2) : "0.00";
+  const imageUri = item.image?.[1]?.url || item.image?.[0]?.url || "";
+  // Album/EP/single rows have no per-track artwork, but they do name every
+  // performer. Show those names (falling back to the album artist) instead of
+  // an empty byline.
+  const trackArtists = (item.artists?.primary ?? [])
+    .map((entry) => entry?.name)
+    .filter(Boolean)
+    .join(", ");
+  const artist =
+    trackArtists ||
+    artistName ||
+    (item as any).primaryArtists ||
+    "Unknown Artist";
+  const duration = item.duration ? formatDuration(item.duration) : "";
+  const meta = [
+    artist,
+    duration,
+    item.playCount ? formatPlayCount(item.playCount) : "",
+  ]
+    .filter(Boolean)
+    .join(" • ");
   const expandMoreOption = usePlayerStore((s) => s.expandMoreOption);
   const setSelectedSongOption = usePlayerStore((s) => s.setSelectedSongOption);
   const setShowDeleteDownloadOption = usePlayerStore(
@@ -90,7 +115,6 @@ const TrackItem = React.memo(function TrackItem({
     setShowDeleteDownloadOption(albumId === "downloaded-songs");
     expandMoreOption();
   };
-  const accentColor = usePlayerStore((state) => state.accentColor);
   return (
     <TouchableOpacity
       activeOpacity={isOffline && !isDownloaded ? 1 : 0.7}
@@ -102,9 +126,15 @@ const TrackItem = React.memo(function TrackItem({
       onPress={onPress}
       disabled={isOffline && !isDownloaded}
     >
-      {/* Cover */}
+      {/* Cover — album tracks have no artwork, so show their track number */}
       <View style={styles.imageContainer}>
-        <Image source={{ uri: imageUri }} style={styles.trackImage} />
+        {imageUri ? (
+          <Image source={{ uri: imageUri }} style={styles.trackImage} />
+        ) : (
+          <View style={styles.trackIndexPlaceholder}>
+            <Text style={styles.trackIndexText}>{index + 1}</Text>
+          </View>
+        )}
 
         {isCurrent && (
           <View style={styles.playingOverlay}>
@@ -133,7 +163,7 @@ const TrackItem = React.memo(function TrackItem({
             className="font-sans-regular"
             numberOfLines={1}
           >
-            {artist} • {duration} • {formatPlayCount(item.playCount)}
+            {meta}
           </Text>
         </View>
       </View>
@@ -177,14 +207,91 @@ const AlbumDetailScreen = ({
 }: AlbumDetailProps) => {
   const { album } = route.params;
   const songs = album?.songs || [];
-  const artistName =
-    album?.artists?.primary?.[0]?.name || album?.artistName || "";
+  // Album headers list every credited artist. Prefer that group, then the
+  // native string shape (`artists: "A & B"`), then a single `artistName`.
+  const albumArtistGroup = React.useMemo<any>(() => {
+    const raw = (album as any)?.artists;
+    if (!raw) return null;
+    if (typeof raw === "string") {
+      const name = raw.trim();
+      if (!name) return null;
+      const artist = {
+        id: "",
+        name,
+        role: "artist",
+        type: "artist",
+        image: [],
+        url: "",
+      };
+      return { primary: [artist], featured: [], all: [artist] };
+    }
+    if (Array.isArray(raw)) {
+      const primary = raw
+        .map((entry: any) =>
+          typeof entry === "string" ? { name: entry } : entry,
+        )
+        .filter((entry: any) => entry?.name);
+      if (!primary.length) return null;
+      return { primary, featured: [], all: primary };
+    }
+    if (raw.primary?.length || raw.all?.length) {
+      const primary = raw.primary?.length ? raw.primary : raw.all;
+      return {
+        primary,
+        featured: raw.featured ?? [],
+        all: raw.all?.length ? raw.all : primary,
+      };
+    }
+    return null;
+  }, [album]);
+
+  const albumArtistList = [
+    ...(albumArtistGroup?.primary ?? []),
+    ...(albumArtistGroup?.all ?? []),
+  ]
+    .map((entry: any) => (typeof entry === "string" ? entry : entry?.name))
+    .filter(Boolean);
+  const albumArtistNames =
+    albumArtistList.length > 0
+      ? joinArtistNames(Array.from(new Set<string>(albumArtistList)))
+      : album?.artistName || "";
+  const artistName = albumArtistNames;
+
+  // Album tracks carry no artwork of their own and can also omit their artist
+  // credits. Give the player the album's square cover and artist fallback so
+  // the full player does not show a video still or "Unknown Artist".
+  const playableSongs = React.useMemo(() => {
+    const artwork = album?.image ?? [];
+    return songs.map((song) => {
+      const primary = (song as any).primaryArtists as string | undefined;
+      const trackArtists = (song.artists?.primary ?? [])
+        .map((entry) => entry?.name)
+        .filter((name): name is string => !!name);
+      const hasTrackArtists =
+        trackArtists.length > 0 ||
+        (!!primary && !/^unknown artist$/i.test(primary.trim()));
+
+      if (hasTrackArtists && song.image?.length) return song;
+
+      return {
+        ...song,
+        image: song.image?.length ? song.image : artwork,
+        ...(hasTrackArtists
+          ? {}
+          : {
+              primaryArtists:
+                albumArtistNames || primary || "Unknown Artist",
+              artists: albumArtistGroup ?? song.artists,
+            }),
+      };
+    });
+  }, [songs, album, albumArtistNames, albumArtistGroup]);
+
   const artistImage =
     album?.artists?.primary?.[0]?.image[0]?.url || album?.image?.[0]?.url || "";
   const highResCover = album?.image?.[album?.image?.length - 1]?.url || "";
   const setQueue = usePlayerStore((state) => state.setQueue);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
-  const isPlaying = usePlayerStore((state) => state.isPlaying);
   const savedAlbums = usePlaylistStore((s) => s.savedAlbums);
   const addAlbumToLibrary = usePlaylistStore((s) => s.addAlbumToLibrary);
   const removeAlbumFromLibrary = usePlaylistStore(
@@ -251,7 +358,7 @@ const AlbumDetailScreen = ({
         {
           text: "Download",
           onPress: () => {
-            downloadPlaylistAction(album.id, songs);
+            downloadPlaylistAction(album.id, playableSongs);
           },
         },
       ],
@@ -280,40 +387,6 @@ const AlbumDetailScreen = ({
       isMounted = false;
     };
   }, [highResCover]);
-  useEffect(() => {
-    if (!album) return;
-    if (album.id === "liked-songs") {
-      return;
-    }
-    if (album.id.startsWith("downloaded-songs")) {
-      return;
-    }
-
-    // Only add if one of its songs is currently playing
-    const isSongPlayingFromThisAlbum =
-      isPlaying && currentTrack && songs.some((s) => s.id === currentTrack.id);
-    if (!isSongPlayingFromThisAlbum) {
-      return;
-    }
-
-    const artist = album.artists?.primary?.[0]?.name || "Various Artists";
-    const yearText = album.year ? ` • ${album.year}` : "";
-
-    const timer = setTimeout(() => {
-      addToRecentActivity({
-        id: album.id,
-        title: album.name || (album as any).title,
-        image: album.image,
-        type:
-          album.type ||
-          (album.id.startsWith("playlist-") ? "playlist" : "album"),
-        subtitle: `${artist}${yearText}`,
-        timestamp: Date.now(),
-      });
-    }, 60000 * 2);
-
-    return () => clearTimeout(timer);
-  }, [album, currentTrack?.id, isPlaying, songs]);
 
   const totalDurationSeconds = React.useMemo(
     () => songs.reduce((acc, song) => acc + (song.duration || 0), 0),
@@ -323,9 +396,34 @@ const AlbumDetailScreen = ({
   const formatTotalTime = (seconds: number) => {
     const hrs = Math.floor(seconds / 3600);
     const mins = Math.floor((seconds % 3600) / 60);
-    if (hrs > 0) return `${hrs}h ${mins}m`;
-    return `${mins}m`;
+    if (hrs > 0) return `${hrs} hr ${mins} min`;
+    return `${mins} min`;
   };
+
+  const albumTrackCount = album?.songCount || songs.length;
+  const albumYearText =
+    album?.year !== null &&
+    album?.year !== undefined &&
+    album.year !== "Unknown"
+      ? String(album.year)
+      : null;
+  // Native headers expose `year: "2026"`; the proxy shape folds the type into
+  // the year (`"Album • 2026"`), so avoid printing the type twice.
+  const yearHasType = !!albumYearText && albumYearText.includes("•");
+  const albumMeta = [
+    !yearHasType && album?.type
+      ? album.type.charAt(0).toUpperCase() + album.type.slice(1)
+      : null,
+    albumYearText,
+    albumTrackCount
+      ? `${albumTrackCount} ${albumTrackCount === 1 ? "song" : "songs"}`
+      : null,
+    totalDurationSeconds > 0
+      ? formatTotalTime(totalDurationSeconds)
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" • ");
 
   const handleSaveAlbum = () => {
     if (!album) return;
@@ -351,6 +449,18 @@ const AlbumDetailScreen = ({
         <Text style={styles.mainTitle} className="tracking-tighter">
           {album?.name || album?.title}
         </Text>
+
+        {!!albumArtistNames && (
+          <Text style={styles.mainArtists} numberOfLines={2}>
+            {albumArtistNames}
+          </Text>
+        )}
+
+        {!!albumMeta && (
+          <Text style={styles.mainMeta} numberOfLines={2}>
+            {albumMeta}
+          </Text>
+        )}
 
         <View style={styles.descriptionContainer}>
           <Text
@@ -386,7 +496,7 @@ const AlbumDetailScreen = ({
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.mainPlayBtn}
-              onPress={() => setQueue(songs)}
+              onPress={() => setQueue(playableSongs)}
             >
               <PlayIcon fill="white" width={50} height={50} />
             </TouchableOpacity>
@@ -413,8 +523,11 @@ const AlbumDetailScreen = ({
     [
       highResCover,
       album,
+      albumArtistNames,
+      albumMeta,
       setQueue,
       songs,
+      playableSongs,
       isSaved,
       downloadStats,
       handleDownloadPlaylist,
@@ -523,7 +636,7 @@ const AlbumDetailScreen = ({
                   index={index}
                   artistName={artistName}
                   isCurrent={isCurrent}
-                  onPress={() => setQueue(songs, index)}
+                  onPress={() => setQueue(playableSongs, index)}
                   albumId={album?.id}
                 />
               );
@@ -612,6 +725,22 @@ const styles = StyleSheet.create({
 
     textAlign: "center",
   },
+  mainArtists: {
+    color: "#e5e7eb",
+    fontSize: 15,
+    fontFamily: "sans-medium",
+    marginTop: 8,
+    paddingHorizontal: 10,
+    textAlign: "center",
+  },
+  mainMeta: {
+    color: "#9ca3af",
+    fontSize: 13,
+    fontFamily: "sans-regular",
+    marginTop: 4,
+    paddingHorizontal: 10,
+    textAlign: "center",
+  },
   descriptionContainer: {
     marginTop: 5,
     paddingHorizontal: 10,
@@ -684,6 +813,18 @@ const styles = StyleSheet.create({
     zIndex: 999,
     overflow: "hidden",
     position: "relative",
+  },
+  trackIndexPlaceholder: {
+    width: "100%",
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#181818",
+  },
+  trackIndexText: {
+    color: "#9ca3af",
+    fontSize: 15,
+    fontFamily: "sans-regular",
   },
 
   // trackImage: {

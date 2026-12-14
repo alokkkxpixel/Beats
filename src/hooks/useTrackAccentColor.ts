@@ -7,6 +7,7 @@ export default function useTrackAccentColor(trackImage?: string) {
   const setAccentColor = usePlayerStore((state) => state.setAccentColor);
 
   useEffect(() => {
+    console.log("tracking",trackImage)
     if (!trackImage) return;
 
     let isMounted = true;

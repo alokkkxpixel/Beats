@@ -33,6 +33,7 @@ import {
   parseHome,
   parseLyrics,
   parseNext,
+  parsePanel,
   parsePlayer,
   parseSections,
   parseSongsFromSearch,
@@ -312,7 +313,15 @@ export const ytMusicService = {
       console.error("YT getArtist failed:", error);
       return {
         ok: false,
-        artist: { id, name: null, thumbnail: null, description: null, sections: [] },
+        artist: {
+          id,
+          name: null,
+          thumbnail: null,
+          description: null,
+          monthlyListeners: null,
+          subscribers: null,
+          sections: [],
+        },
       };
     }
   },
@@ -470,10 +479,50 @@ export const ytMusicService = {
   /** Fresh metadata for a track id (used by the player before playback). */
   getSongByIdandLink: async (ids: string, _link?: string) => {
     const id = ids.split(",")[0]?.trim();
-    if (!id) return { success: false, data: [] as SongDetail[] };
+    if (!isYtVideoId(id)) return { success: false, data: [] as SongDetail[] };
+
     try {
-      const json = await request("player", { videoId: id }, "WEB_REMIX");
-      const item = parsePlayer(json);
+      let item: YtItem | null = null;
+
+      // WEB_REMIX is the most reliable client for plain metadata; ANDROID_MUSIC
+      // is kept as a fallback for uploads the web client hides. Both need a
+      // playback context, otherwise InnerTube can answer 400 INVALID_ARGUMENT.
+      for (const client of ["WEB_REMIX", "ANDROID_MUSIC"] as const) {
+        try {
+          const json = await request(
+            "player",
+            {
+              videoId: id,
+              playbackContext: {
+                contentPlaybackContext: {
+                  html5Preference: "HTML5_PREF_WANTS",
+                },
+              },
+              contentCheckOk: true,
+              racyCheckOk: true,
+            },
+            client,
+          );
+          item = parsePlayer(json);
+          if (item) break;
+        } catch {
+          // Try the next client.
+        }
+      }
+
+      // `player` can omit videoDetails for region-locked uploads. `next` still
+      // carries the current row with title, artists and artwork.
+      if (!item) {
+        const json = await request("next", { videoId: id, isAudioOnly: true });
+        item =
+          parseNext(json).queue.find((entry) => entry.id === id) ??
+          parsePanel(
+            collect(json, "playlistPanelVideoRenderer").find(
+              (renderer) => renderer?.videoId === id,
+            ),
+          );
+      }
+
       if (!item) return { success: false, data: [] as SongDetail[] };
       return { success: true, data: [mapYtSong(item)] };
     } catch (error) {
@@ -562,6 +611,7 @@ export const ytMusicService = {
 
   /** Radio / "up next" for a track — autoplay and suggestions. */
   getSuggestedSongs: async (id: string, limit = 25) => {
+    if (!isYtVideoId(id)) return { success: false, data: [] as SongDetail[] };
     try {
       const baseBody = {
         videoId: id,
@@ -569,15 +619,15 @@ export const ytMusicService = {
         tunerSettingValue: "AUTOMIX_SETTING_NORMAL",
         enablePersistentPlaylistPanel: true,
       };
-      let json = await request("next", baseBody);
+      // Asking for the radio playlist directly returns the full ~50 track
+      // panel. A bare `videoId` request only returns the current row.
+      let json = await request("next", {
+        ...baseBody,
+        playlistId: `RDAMVM${id}`,
+      });
       let { queue } = parseNext(json);
-      if (queue.length === 0) {
-        // Some clients only return the automix panel when the radio playlist
-        // id is supplied explicitly.
-        json = await request("next", {
-          ...baseBody,
-          playlistId: `RDAMVM${id}`,
-        });
+      if (queue.length <= 1) {
+        json = await request("next", baseBody);
         queue = parseNext(json).queue;
       }
       const results = queue
@@ -680,9 +730,12 @@ function emptyHeader(id: string) {
     subtitle: null,
     description: null,
     thumbnail: null,
+    banner: null,
     artists: [],
     trackCount: null,
     year: null,
+    monthlyListeners: null,
+    subscribers: null,
   };
 }
 
